@@ -1,0 +1,99 @@
+/**
+ * 东财日 K（前复权）+ 本地缓存。
+ *
+ * 缓存是盘中刷新的前提：一轮 5 分钟只该拉快照，日 K 必须命中缓存。
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { getJson } from './http.mjs';
+
+const HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+  Referer: 'https://quote.eastmoney.com/',
+};
+
+const KLINE_URL = (secid, limit) => 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
+  + `?secid=${secid}&klt=101&fqt=1&lmt=${limit}&end=20500101`
+  + '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61';
+
+export function secid(code) {
+  return code.startsWith('6') ? `1.${code}` : `0.${code}`;
+}
+
+function parseLine(line) {
+  const [date, open, close, high, low, volume, amount, , pct, , turnover] = line.split(',');
+  return {
+    date,
+    open: Number(open),
+    close: Number(close),
+    high: Number(high),
+    low: Number(low),
+    volume: Number(volume),
+    amount: Number(amount),
+    pct: Number(pct),
+    turnover: Number(turnover),
+  };
+}
+
+/**
+ * @returns {Promise<{dktotal: number, bars: object[]}>}
+ */
+export async function fetchBars(code, { fetchImpl, limit = 40 } = {}) {
+  const json = await getJson(KLINE_URL(secid(code), limit), { fetchImpl, headers: HEADERS });
+  const data = json?.data;
+  if (!data || !Array.isArray(data.klines)) throw new Error(`拉不到 ${code} 的日 K`);
+
+  return {
+    dktotal: Number(data.dktotal) || data.klines.length,
+    bars: data.klines.map(parseLine),
+  };
+}
+
+/**
+ * 新鲜度：缓存里最后一根 K 线的日期 >= needThrough 就不再请求。
+ */
+export async function loadBars(code, { asOf, needThrough, cacheDir, fetchImpl, limit = 40 }) {
+  const file = join(cacheDir, `${code}.json`);
+  let cached = null;
+
+  if (existsSync(file)) {
+    try {
+      cached = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      cached = null;
+    }
+  }
+
+  if (cached?.lastBarDate && cached.lastBarDate >= needThrough) {
+    return { dktotal: cached.dktotal, bars: cached.bars };
+  }
+
+  const fresh = await fetchBars(code, { fetchImpl, limit });
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(file, JSON.stringify({
+    asOf,
+    lastBarDate: fresh.bars.at(-1)?.date ?? '',
+    dktotal: fresh.dktotal,
+    bars: fresh.bars,
+  }));
+
+  return fresh;
+}
+
+/**
+ * 精确取某日的 K 线；该日停牌就向前找，但超过窗口（约 5 个交易日）就算拿不到。
+ */
+export function getBarWithFallback(bars, date, maxCalendarDays = 10) {
+  if (!Array.isArray(bars) || bars.length === 0) return null;
+
+  const exact = bars.find((bar) => bar.date === date);
+  if (exact) return exact;
+
+  const previous = bars.filter((bar) => bar.date < date).at(-1);
+  if (!previous) return null;
+
+  const gapDays = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${previous.date}T00:00:00Z`)) / 86400000;
+  return gapDays <= maxCalendarDays ? previous : null;
+}
