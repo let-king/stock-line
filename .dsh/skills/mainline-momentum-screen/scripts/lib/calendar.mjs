@@ -47,7 +47,7 @@ export function weekStart(dateStr) {
  * @returns {{asOf: string, mode: 'pre'|'live'|'post', n: number, week: string[],
  *   weekToDate: string[], prevWeek: string[], prevPrevWeek: string[]}}
  */
-export function resolveWindow({ now = new Date(), tradingDates, openTime = '09:30', closeTime = '15:00' }) {
+export function resolveWindow({ now = new Date(), tradingDates, openTime = '09:25', closeTime = '15:00' }) {
   const dates = [...tradingDates].sort();
   if (dates.length === 0) throw new Error('交易日历为空');
 
@@ -59,7 +59,7 @@ export function resolveWindow({ now = new Date(), tradingDates, openTime = '09:3
   let mode;
   if (dates.includes(today)) {
     if (time < openTime) {
-      // 盘前：今天还没开盘，一切都以昨天的收盘为准。
+      // 盘前：集合竞价还没撮合，一切以昨天收盘为准。09:25 之后拍卖价已出，算盘中。
       asOf = before.at(-1);
       mode = 'pre';
     } else if (time <= closeTime) {

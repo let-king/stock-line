@@ -61,3 +61,11 @@ test('收盘后计入当天', () => {
   assert.equal(w.mode, 'post');
   assert.equal(w.n, 3);
 });
+
+test('09:26 集合竞价已撮合，按盘中口径（不落回昨天）', () => {
+  const w = resolveWindow({ now: new Date('2026-12-10T09:26:00+08:00'), tradingDates: [...TRADING_DATES, '2026-12-10'] });
+
+  assert.equal(w.asOf, '2026-12-10');
+  assert.equal(w.mode, 'live');
+  assert.equal(w.n, 4);
+});

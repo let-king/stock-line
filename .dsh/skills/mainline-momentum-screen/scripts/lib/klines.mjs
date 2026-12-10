@@ -19,6 +19,8 @@ const KLINE_URL = (secid, limit) => 'https://push2his.eastmoney.com/api/qt/stock
   + '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61';
 
 export function secid(code) {
+  // 已经带市场前缀的原样返回（指数要显式写 1.000001，避免和深市平安银行混淆）。
+  if (code.includes('.')) return code;
   return code.startsWith('6') ? `1.${code}` : `0.${code}`;
 }
 
@@ -66,20 +68,34 @@ export async function loadBars(code, { asOf, needThrough, cacheDir, fetchImpl, l
     }
   }
 
-  if (cached?.lastBarDate && cached.lastBarDate >= needThrough) {
-    return { dktotal: cached.dktotal, bars: cached.bars };
+  if (cached?.bars?.length) {
+    // 自愈：盘中拉到的当日 K 还没收盘，缓存里不该留，否则第二天会被当成收盘价。
+    const trimmed = cached.bars.filter((bar) => bar.date <= needThrough);
+    if (trimmed.length !== cached.bars.length) {
+      cached = {
+        ...cached,
+        lastBarDate: trimmed.at(-1)?.date ?? '',
+        bars: trimmed,
+      };
+      writeFileSync(file, JSON.stringify(cached));
+    }
+    if (cached.lastBarDate >= needThrough) {
+      return { dktotal: cached.dktotal, bars: cached.bars };
+    }
   }
 
   const fresh = await fetchBars(code, { fetchImpl, limit });
+  const bars = fresh.bars.filter((bar) => bar.date <= needThrough);
+
   mkdirSync(cacheDir, { recursive: true });
   writeFileSync(file, JSON.stringify({
     asOf,
-    lastBarDate: fresh.bars.at(-1)?.date ?? '',
+    lastBarDate: bars.at(-1)?.date ?? '',
     dktotal: fresh.dktotal,
-    bars: fresh.bars,
+    bars,
   }));
 
-  return fresh;
+  return { dktotal: fresh.dktotal, bars };
 }
 
 /**

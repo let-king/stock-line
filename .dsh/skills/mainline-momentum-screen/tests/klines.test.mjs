@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -70,7 +70,7 @@ test('loadBars 缓存新鲜时不重复请求，过期时刷新并落盘', async
   assert.equal(fetchImpl.calls.count, 1);
 
   const cached = JSON.parse(readFileSync(join(dir, '600519.json'), 'utf8'));
-  assert.equal(cached.lastBarDate, '2026-12-09');
+  assert.equal(cached.lastBarDate, '2026-12-08'); // 只缓存到 needThrough 为止
 
   await loadBars('600519', { asOf: '2026-12-10', needThrough: '2026-12-10', cacheDir: dir, fetchImpl });
   assert.equal(fetchImpl.calls.count, 2);
@@ -80,4 +80,29 @@ test('pickMainBoards 过滤地域和通道类板块', () => {
   const names = ['电动乘用车', '汽车', '广东板块', '半导体概念', '深股通', 'MSCI中国', '华为概念'];
 
   assert.deepEqual(pickMainBoards(names, 3), ['电动乘用车', '汽车', '半导体概念']);
+});
+
+test('缓存里混进未收盘的当日 K → 裁掉且不重拉', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'klines-heal-'));
+  const cached = {
+    asOf: '2026-12-10',
+    lastBarDate: '2026-12-10',
+    dktotal: 6060,
+    bars: [
+      { date: '2026-12-09', close: 1523, pct: 1.4 },
+      { date: '2026-12-10', close: 1600, pct: 5.0 },
+    ],
+  };
+  writeFileSync(join(dir, '600519.json'), JSON.stringify(cached));
+
+  const fetchImpl = async () => {
+    throw new Error('不该重拉');
+  };
+
+  const result = await loadBars('600519', { asOf: '2026-12-10', needThrough: '2026-12-09', cacheDir: dir, fetchImpl });
+  assert.equal(result.bars.at(-1).date, '2026-12-09');
+
+  const healed = JSON.parse(readFileSync(join(dir, '600519.json'), 'utf8'));
+  assert.equal(healed.lastBarDate, '2026-12-09');
+  assert.equal(healed.bars.length, 1);
 });
