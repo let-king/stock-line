@@ -29,6 +29,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 - `out/<asOf>/screen.csv`：同内容 CSV，带 BOM，Excel 直接开
 - `out/index.html`：始终指向最新一版
 - `data/klines/`：日 K 缓存，盘中刷新全部命中缓存
+- `data/universe.json`：全市场代码表，供新浪失败时的腾讯兜底使用
 
 跑完在 stderr 打一行：`候选 X → 命中 Y，用时 Zms`。
 
@@ -51,6 +52,8 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 
 ## 榜单怎么读
 
+- **指数条**：页头第一行是上证/深证/创业板/科创50 的当日涨跌，只做环境参考。这套规则是纯动量，指数集体走弱时出票质量会明显下降，别把它当买入信号。
+- **数据源**：页脚写清本轮用的是新浪快照、还是新浪缺页后由腾讯补齐、还是新浪整体不可用只剩腾讯。
 - **通道**：A 是首波启动，A2 是加速确认，B 是错过第一波后的二波。A 优先。
 - **阴线 / 跌停**：本周的纪律计数，含今天那根没走完的 K。
 - **标记**：`涨停` / `一字` 表示现在买不进，默认只标红不剔除（要剔除加 `--exclude-limit-up`）。
@@ -61,7 +64,9 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 
 | 现象 | 处理 |
 |---|---|
-| `行情快照只拿到 N 只` | 新浪接口异常，本轮放弃并保留上一版榜单；等 1 分钟重跑 |
+| `行情快照只拿到 N 只（新浪 + 腾讯兜底）` | 两个源都不可用，本轮放弃并保留上一版榜单；等 1 分钟重跑 |
+| 页脚显示"腾讯行情快照" | 新浪整段挂了，已自动切腾讯；数据同样可用，只是没有板块列以外的差异 |
+| 腾讯兜底也没拉到票 | 说明 `data/universe.json` 还没生成过：先让新浪成功跑通一次 |
 | `日 K 失败 N/M，疑似被限频` | 东财限频；日 K 有缓存，通常只影响新票。等几分钟或调小 `concurrency` 重跑 |
 | 板块列全是 `—` | 板块接口挂了，不影响筛选；页面底部会标注 |
 | 榜单突然空 | 先看 `N`：周一盘前 N=5 会回落到上周五；再看是不是 `--exclude-limit-up` 把所有票都剔了 |

@@ -56,3 +56,15 @@ test('CSV 带 BOM、行数 = 数据行 + 表头', () => {
   assert.equal(csv.trim().split('\n').length, 2);
   assert.match(csv, /600519/);
 });
+
+test('指数环境条渲染在页头，跌的标绿', () => {
+  const html = renderHtml({
+    rows,
+    meta: { ...meta, indices: [{ code: 'sh000001', label: '上证', pctChg: -0.19 }], source: 'sina+tencent' },
+    prevCodes: [],
+  });
+
+  assert.match(html, /上证/);
+  assert.match(html, /-0.19%/);
+  assert.match(html, /腾讯补齐缺页/);
+});

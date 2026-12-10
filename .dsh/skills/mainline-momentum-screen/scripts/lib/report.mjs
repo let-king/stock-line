@@ -5,6 +5,11 @@
  */
 
 const MODE_LABEL = { pre: '盘前（用上一交易日收盘）', live: '盘中', post: '收盘后' };
+const SOURCE_LABEL = {
+  sina: '新浪行情快照',
+  'sina+tencent': '新浪行情快照（腾讯补齐缺页）',
+  tencent: '腾讯行情快照（新浪不可用）',
+};
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -83,6 +88,8 @@ export function renderHtml({ rows, meta, prevCodes }) {
   .chips{display:flex;gap:8px;flex-wrap:wrap}
   .chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:4px 10px;color:var(--muted);font-size:12px}
   .chip b{color:var(--text);font-weight:600}
+  .chip.idx{border-color:rgba(224,178,91,.35)}
+  .chip.idx b{color:inherit}
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;overflow:auto}
   table{border-collapse:collapse;width:100%;min-width:1080px}
   th,td{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid rgba(31,41,55,.7)}
@@ -111,6 +118,7 @@ export function renderHtml({ rows, meta, prevCodes }) {
 <header>
   <h1>主线动量榜 <span>${escapeHtml(meta.asOf)}</span></h1>
   <div class="chips">
+    ${(meta.indices ?? []).map((item) => `<span class="chip idx ${cellClass(item.pctChg)}">${escapeHtml(item.label)} <b>${pct(item.pctChg)}</b></span>`).join('')}
     <span class="chip">口径 <b>${escapeHtml(MODE_LABEL[meta.mode] ?? meta.mode)}</b></span>
     <span class="chip">本周交易日 <b>${meta.n}</b></span>
     <span class="chip">基准周 <b>${escapeHtml(meta.weekLabel)}</b></span>
@@ -144,7 +152,7 @@ ${body || '<tr><td colspan="14" style="text-align:center;color:#8b98a9;padding:2
 </details>
 
 <footer>
-  数据源：新浪行情快照 + 东方财富前复权日 K${meta.boardFailed ? '（板块接口本轮失败，板块列留空）' : ''}。<br>
+  数据源：${escapeHtml(SOURCE_LABEL[meta.source] ?? '新浪行情快照')} + 东方财富前复权日 K${meta.boardFailed ? '（板块接口本轮失败，板块列留空）' : ''}。<br>
   这是按动量规则筛出的<strong>候选池</strong>，不是买入指令；规则在缩量退潮期会集体失效。
 </footer>
 </body>

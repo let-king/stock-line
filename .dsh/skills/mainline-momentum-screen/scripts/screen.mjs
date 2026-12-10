@@ -16,6 +16,8 @@ import { resolveWindow } from './lib/calendar.mjs';
 import { fetchSnapshot, inUniverse } from './lib/snapshot.mjs';
 import { fetchBars, getBarWithFallback, loadBars } from './lib/klines.mjs';
 import { fetchBoards, pickMainBoards } from './lib/boards.mjs';
+import { fetchIndices, fetchQuotes } from './lib/tencent.mjs';
+import { loadUniverse, mergeQuotes, saveUniverse } from './lib/universe.mjs';
 import { evaluateStock, rankRows } from './lib/rules.mjs';
 import { renderCsv, renderHtml } from './lib/report.mjs';
 import { mapLimit } from './lib/http.mjs';
@@ -140,9 +142,38 @@ export async function runOnce(options = {}) {
   const needThrough = window.mode === 'live' ? previousTradingDate(tradingDates, asOf) : asOf;
 
   // 2. 全市场快照。
-  const { quotes, failedPages: snapshotFailedPages } = await fetchSnapshot({ fetchImpl });
+  const snapshot = await fetchSnapshot({ fetchImpl });
+  let quotes = snapshot.quotes;
+  let snapshotFailedPages = snapshot.failedPages;
+  let quoteSource = 'sina';
+
+  // 新浪缺页或整体失败时用腾讯批量行情补齐。代码表来自上一次成功出榜的缓存。
+  if (quotes.size < 1000 || snapshotFailedPages > 0) {
+    const codes = loadUniverse(dataDir) ?? [...quotes.keys()];
+    if (codes.length > 0) {
+      try {
+        const fallback = await fetchQuotes(codes, { fetchImpl });
+        if (fallback.size > 0) {
+          quoteSource = quotes.size > 0 ? 'sina+tencent' : 'tencent';
+          quotes = mergeQuotes(quotes, fallback);
+        }
+      } catch {
+        // 兜底也失败就交给下面的完整性检查。
+      }
+    }
+  }
+
   if (quotes.size < 1000) {
-    throw new Error(`行情快照只拿到 ${quotes.size} 只，像是接口异常，本轮放弃（保留上一版榜单）`);
+    throw new Error(`行情快照只拿到 ${quotes.size} 只（新浪 + 腾讯兜底），本轮放弃（保留上一版榜单）`);
+  }
+  saveUniverse(dataDir, [...quotes.keys()]);
+
+  // 指数只做展示，拉不到就不显示，不影响筛选。
+  let indices = [];
+  try {
+    indices = await fetchIndices({ fetchImpl });
+  } catch {
+    indices = [];
   }
 
   const stocks = [...quotes.values()].filter((quote) => inUniverse(quote, config));
@@ -229,6 +260,8 @@ export async function runOnce(options = {}) {
     snapshotFailedPages,
     droppedCount: stocks.length - rows.length - fetchFailures,
     boardFailed,
+    indices,
+    source: quoteSource,
     intervalSec: options.intervalSec ?? config.intervalSec,
   };
 
