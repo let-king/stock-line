@@ -68,6 +68,9 @@ function parseLines(text) {
       // 流通市值单位是亿元。
       marketCap: marketCapYi * 1e8,
       time: fields[30],
+      date: /^\d{8}/.test(fields[30] ?? '')
+        ? `${fields[30].slice(0, 4)}-${fields[30].slice(4, 6)}-${fields[30].slice(6, 8)}`
+        : '',
     });
   }
   return rows;
@@ -113,7 +116,7 @@ export async function fetchIndices({ fetchImpl = globalThis.fetch, codes = INDEX
     .map((item) => {
       const row = bySymbol.get(item.code);
       if (!row) return null;
-      return { code: item.code, label: item.label, name: row.name, price: row.price, pctChg: row.pctChg };
+      return { code: item.code, label: item.label, name: row.name, price: row.price, pctChg: row.pctChg, date: row.date };
     })
     .filter(Boolean);
 }

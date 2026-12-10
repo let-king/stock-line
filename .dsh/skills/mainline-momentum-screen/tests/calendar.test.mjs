@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveWindow, weekStart } from '../scripts/lib/calendar.mjs';
+import { ensureTradingDay, resolveWindow, weekStart } from '../scripts/lib/calendar.mjs';
 
 // 2026-11-30 是周一；这里给出 11/16–12/09 的连续交易日，覆盖三个完整周。
 const TRADING_DATES = [
@@ -83,4 +83,12 @@ test('日历缓存可落盘读回，且拉取失败时退回缓存', async () =>
   const failing = async () => { throw new Error('eastmoney down'); };
   assert.deepEqual(loadCalendar(mkdtempSync(join(tmpdir(), 'cal-empty-'))), null);
   await assert.rejects(() => fetchCalendarDates({ fetchImpl: failing }));
+});
+
+test('ensureTradingDay 把今天补进日历，且不重复', () => {
+  const base = ['2026-12-08', '2026-12-09'];
+  assert.deepEqual(ensureTradingDay(base, '2026-12-10'), ['2026-12-08', '2026-12-09', '2026-12-10']);
+  assert.deepEqual(ensureTradingDay(base, '2026-12-09'), base);
+  assert.deepEqual(ensureTradingDay(base, ''), base);
+  assert.deepEqual(base, ['2026-12-08', '2026-12-09'], '不能改动入参');
 });

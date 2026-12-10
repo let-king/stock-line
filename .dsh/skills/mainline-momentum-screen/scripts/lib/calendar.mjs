@@ -23,6 +23,17 @@ const HEADERS = {
   Referer: 'https://quote.eastmoney.com/',
 };
 
+/** 上海时区的日期（YYYY-MM-DD）。 */
+export function shanghaiDate(now = new Date()) {
+  return shanghaiParts(now).date;
+}
+
+/** 交易所日历盘中可能还没有今天这一根，用实时行情确认后补进来。 */
+export function ensureTradingDay(tradingDates, date) {
+  if (!date || tradingDates.includes(date)) return tradingDates;
+  return [...tradingDates, date].sort();
+}
+
 function shanghaiParts(now) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: TZ,

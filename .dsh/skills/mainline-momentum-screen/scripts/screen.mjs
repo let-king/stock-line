@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { loadConfig } from './lib/config.mjs';
-import { fetchCalendarDates, loadCalendar, resolveWindow, saveCalendar } from './lib/calendar.mjs';
+import { ensureTradingDay, fetchCalendarDates, loadCalendar, resolveWindow, saveCalendar, shanghaiDate } from './lib/calendar.mjs';
 import { fetchSnapshot, inUniverse } from './lib/snapshot.mjs';
 import { getBarWithFallback, loadBars } from './lib/klines.mjs';
 import { fetchBoards, pickMainBoards } from './lib/boards.mjs';
@@ -154,6 +154,19 @@ export async function runOnce(options = {}) {
     tradingDates = cached;
   }
 
+  // 指数行情顺带用来确认“今天到底算不算交易日”：
+  // 交易所日 K 盘中往往还没有今天这一根，只靠日 K 会把今天判成非交易日。
+  let indices = [];
+  try {
+    indices = await fetchIndices({ fetchImpl });
+  } catch {
+    indices = [];
+  }
+  const today = shanghaiDate(options.now ?? new Date());
+  if (indices.some((item) => item.date === today)) {
+    tradingDates = ensureTradingDay(tradingDates, today);
+  }
+
   const window = resolveWindow({ now: options.now, tradingDates });
   const asOf = window.asOf;
   const needThrough = window.mode === 'live' ? previousTradingDate(tradingDates, asOf) : asOf;
@@ -184,14 +197,6 @@ export async function runOnce(options = {}) {
     throw new Error(`行情快照只拿到 ${quotes.size} 只（新浪 + 腾讯兜底），本轮放弃（保留上一版榜单）`);
   }
   saveUniverse(dataDir, [...quotes.keys()]);
-
-  // 指数只做展示，拉不到就不显示，不影响筛选。
-  let indices = [];
-  try {
-    indices = await fetchIndices({ fetchImpl });
-  } catch {
-    indices = [];
-  }
 
   const stocks = [...quotes.values()].filter((quote) => inUniverse(quote, config));
   const cacheDir = join(dataDir, 'klines');

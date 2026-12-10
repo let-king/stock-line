@@ -18,7 +18,7 @@ function pickChannel(week1Pct, week2Pct, n, channels) {
   if (week1Pct > channels.A2.week1Min && week1Pct <= channels.A2.week1Max + EPS && week2Pct >= need(channels.A2.factor)) {
     return 'A2';
   }
-  if (week1Pct > channels.B.week1Min && week2Pct > channels.B.week2Min) {
+  if (week1Pct > channels.B.week1Min && week2Pct >= need(channels.B.factor)) {
     return 'B';
   }
   return null;

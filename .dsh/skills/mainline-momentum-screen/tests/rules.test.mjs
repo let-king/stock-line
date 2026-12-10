@@ -59,7 +59,8 @@ test('上周 20.0% 算 A2，20.01% 且本周 +6% 算 B', () => {
   const edge = evaluateStock(quote({ price: 132 }), ctx({ baseline: 120, n: 2 }));
   assert.equal(edge.channel, 'A2');
 
-  const second = evaluateStock(quote({ price: 127.21 }), ctx({ baseline: 120.01, n: 2 }));
+  // 120.01 × 1.0607 ≈ 127.30，本周 = 6.07% ≥ 3%×2，刚好过线
+  const second = evaluateStock(quote({ price: 127.3 }), ctx({ baseline: 120.01, n: 2 }));
   assert.equal(second.channel, 'B');
 });
 
@@ -129,4 +130,12 @@ test('涨停价按整数分四舍五入（1.15 → 1.27，不是 1.26）', () =>
 
   assert.ok(row);
   assert.ok(row.flags.includes('limitUp'), `flags=${row.flags}`);
+});
+
+test('B 通道的门槛也跟 N 走：n=5 时本周 6% 不够，16% 才算', () => {
+  const slow = evaluateStock(quote({ price: 128.26 }), ctx({ baseline: 121, n: 5 }));
+  assert.equal(slow, null, '周五只涨 6% 不算二波');
+
+  const fast = evaluateStock(quote({ price: 140.36 }), ctx({ baseline: 121, n: 5 }));
+  assert.equal(fast.channel, 'B');
 });

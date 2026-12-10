@@ -35,7 +35,7 @@ export const DEFAULTS = {
   channels: {
     A: { week1Min: 0, week1Max: 10, factor: 3 },
     A2: { week1Min: 10, week1Max: 20, factor: 3 },
-    B: { week1Min: 20, week2Min: 5 },
+    B: { week1Min: 20, factor: 3 },
   },
   risk: { maxDownDays: 2, maxLimitDown: 0, limitPct: 9.8 },
   /** 每个通道最多显示多少只；0 表示不截断。 */
