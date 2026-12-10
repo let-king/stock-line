@@ -59,6 +59,11 @@ function rowHtml(row, prevCodes) {
 
 export function renderHtml({ rows, meta, prevCodes }) {
   const body = rows.map((row) => rowHtml(row, prevCodes)).join('\n');
+  const missingKlines = Number(meta.klineFailed) || 0;
+  const missingPages = Number(meta.snapshotFailedPages) || 0;
+  const warning = missingKlines || missingPages
+    ? `<div class="warn">数据不完整：日 K 缺失 ${missingKlines} 只、快照漏 ${missingPages} 页，本轮榜单可能漏票，别当成收盘定稿。</div>`
+    : '';
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -94,6 +99,8 @@ export function renderHtml({ rows, meta, prevCodes }) {
   .ch-B{color:#7dd3fc;border-color:rgba(125,211,252,.5)}
   .board{color:var(--muted);max-width:220px;overflow:hidden;text-overflow:ellipsis}
   .flags{color:var(--gold)}
+  .warn{margin-bottom:12px;border:1px solid rgba(245,71,91,.45);background:rgba(245,71,91,.08);
+        color:#fca5b3;border-radius:10px;padding:9px 12px;font-size:13px}
   details{margin:14px 0 0;color:var(--muted);font-size:12px}
   summary{cursor:pointer;color:var(--text)}
   code{color:var(--gold)}
@@ -107,12 +114,12 @@ export function renderHtml({ rows, meta, prevCodes }) {
     <span class="chip">口径 <b>${escapeHtml(MODE_LABEL[meta.mode] ?? meta.mode)}</b></span>
     <span class="chip">本周交易日 <b>${meta.n}</b></span>
     <span class="chip">基准周 <b>${escapeHtml(meta.weekLabel)}</b></span>
-    <span class="chip">命中 <b>${meta.hitCount}</b></span>
+    <span class="chip">通过 <b>${meta.passed ?? meta.hitCount}</b> · 显示 <b>${meta.hitCount}</b></span>
     <span class="chip">剔除 <b>${meta.droppedCount}</b></span>
     <span class="chip">生成 <b>${escapeHtml(meta.generatedAt)}</b></span>
   </div>
 </header>
-
+${warning}
 <div class="panel">
 <table>
   <thead>

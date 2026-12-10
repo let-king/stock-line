@@ -56,7 +56,7 @@ export async function fetchBars(code, { fetchImpl, limit = 40 } = {}) {
 /**
  * 新鲜度：缓存里最后一根 K 线的日期 >= needThrough 就不再请求。
  */
-export async function loadBars(code, { asOf, needThrough, cacheDir, fetchImpl, limit = 40 }) {
+export async function loadBars(code, { asOf, needThrough, cacheDir, fetchImpl, limit = 40, expectedLastClose }) {
   const file = join(cacheDir, `${code}.json`);
   let cached = null;
 
@@ -79,7 +79,12 @@ export async function loadBars(code, { asOf, needThrough, cacheDir, fetchImpl, l
       };
       writeFileSync(file, JSON.stringify(cached));
     }
-    if (cached.lastBarDate >= needThrough) {
+    // 除权除息日：交易所的昨收已经换到新基准，缓存里还是旧基准的收盘价。
+    // 两者对不上就说明复权基准变了，必须重拉（fqt=1 会把历史价一起重算）。
+    const basisChanged = Number.isFinite(expectedLastClose)
+      && Math.abs(cached.bars.at(-1).close - expectedLastClose) > 0.01;
+
+    if (!basisChanged && cached.lastBarDate >= needThrough) {
       return { dktotal: cached.dktotal, bars: cached.bars };
     }
   }

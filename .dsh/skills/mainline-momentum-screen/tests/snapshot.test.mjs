@@ -40,9 +40,22 @@ test('fetchSnapshot 翻页到空页即停，返回 code → quote 的 Map', asyn
     return new Response(page === 1 ? FIXTURE : 'null', { status: 200 });
   };
 
-  const map = await fetchSnapshot({ fetchImpl, concurrency: 2 });
+  const { quotes, failedPages } = await fetchSnapshot({ fetchImpl, concurrency: 2 });
 
-  assert.equal(map.size, 6);
-  assert.equal(map.get('600519').price, 1523);
+  assert.equal(quotes.size, 6);
+  assert.equal(quotes.get('600519').price, 1523);
+  assert.equal(failedPages, 0);
   assert.ok(requested.length >= 2);
+});
+
+test('有分页失败时计数，不静默丢数据', async () => {
+  const fetchImpl = async (url) => {
+    if (Number(new URL(url).searchParams.get('page')) === 2) throw new Error('boom');
+    return new Response(FIXTURE, { status: 200 });
+  };
+
+  const { quotes, failedPages } = await fetchSnapshot({ fetchImpl, concurrency: 2 });
+
+  assert.equal(failedPages, 1);
+  assert.equal(quotes.size, 6);
 });

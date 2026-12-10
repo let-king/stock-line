@@ -106,3 +106,25 @@ test('缓存里混进未收盘的当日 K → 裁掉且不重拉', async () => {
   assert.equal(healed.lastBarDate, '2026-12-09');
   assert.equal(healed.bars.length, 1);
 });
+
+test('除权日基准价变化 → 强制刷新缓存', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'klines-ex-'));
+  writeFileSync(join(dir, '600519.json'), JSON.stringify({
+    asOf: '2026-12-09',
+    lastBarDate: '2026-12-09',
+    dktotal: 6060,
+    bars: [{ date: '2026-12-09', close: 100, pct: 0 }],
+  }));
+
+  const fetchImpl = fakeFetch(RAW);
+  const result = await loadBars('600519', {
+    asOf: '2026-12-10',
+    needThrough: '2026-12-09',
+    cacheDir: dir,
+    fetchImpl,
+    expectedLastClose: 90,
+  });
+
+  assert.equal(fetchImpl.calls.count, 1, '基准价不一致时必须重新拉取');
+  assert.equal(result.bars.at(-1).date, '2026-12-09');
+});

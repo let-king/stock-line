@@ -61,7 +61,8 @@ export function evaluateStock(input, ctx) {
 
   const flags = [];
   if (input.preClose > 0) {
-    const limitUpPrice = Math.round(input.preClose * 1.1 * 100) / 100;
+    // 按整数分计算涨停价，避免 1.15*1.1=1.265 被浮点截成 1.26。
+    const limitUpPrice = Math.round(Math.round(input.preClose * 100) * 1.1) / 100;
     if (input.price >= limitUpPrice - 0.005) {
       flags.push('limitUp');
       if (input.open >= limitUpPrice - 0.005) flags.push('oneWord');

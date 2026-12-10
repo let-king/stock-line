@@ -47,6 +47,7 @@ export function parsePage(text) {
  */
 export async function fetchSnapshot({ fetchImpl, concurrency = 4 } = {}) {
   const quotes = new Map();
+  let failedPages = 0;
   let page = 1;
 
   while (page <= MAX_PAGES) {
@@ -57,6 +58,7 @@ export async function fetchSnapshot({ fetchImpl, concurrency = 4 } = {}) {
       try {
         return await getJson(PAGE_URL(p), { fetchImpl, headers: HEADERS, retries: 2 });
       } catch {
+        failedPages += 1;
         return null;
       }
     });
@@ -73,7 +75,7 @@ export async function fetchSnapshot({ fetchImpl, concurrency = 4 } = {}) {
     page += pages.length;
   }
 
-  return quotes;
+  return { quotes, failedPages };
 }
 
 export function inUniverse(quote, config) {

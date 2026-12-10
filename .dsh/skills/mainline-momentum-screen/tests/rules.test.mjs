@@ -120,3 +120,13 @@ test('rankRows 丢弃 channel 为 null 的票', () => {
   const ranked = rankRows([{ code: '600001', channel: null }, { code: '600002', channel: 'A', week2Pct: 9, amount: 1 }], config);
   assert.equal(ranked.length, 1);
 });
+
+test('涨停价按整数分四舍五入（1.15 → 1.27，不是 1.26）', () => {
+  const row = evaluateStock(
+    quote({ price: 1.27, preClose: 1.15, open: 1.25, high: 1.27, low: 1.24 }),
+    ctx({ baseline: 1.12, prevBaseline: 1.10, n: 2 }),
+  );
+
+  assert.ok(row);
+  assert.ok(row.flags.includes('limitUp'), `flags=${row.flags}`);
+});

@@ -84,6 +84,15 @@ export function parseArgs(argv = []) {
   return opts;
 }
 
+export function resolveInterval(opts) {
+  const raw = opts.interval != null ? opts.interval : (opts.watch || 300);
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error('--interval / --watch 必须是大于 0 的秒数');
+  }
+  return seconds;
+}
+
 function shanghaiNow() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: TZ,
@@ -131,7 +140,7 @@ export async function runOnce(options = {}) {
   const needThrough = window.mode === 'live' ? previousTradingDate(tradingDates, asOf) : asOf;
 
   // 2. 全市场快照。
-  const quotes = await fetchSnapshot({ fetchImpl });
+  const { quotes, failedPages: snapshotFailedPages } = await fetchSnapshot({ fetchImpl });
   if (quotes.size < 1000) {
     throw new Error(`行情快照只拿到 ${quotes.size} 只，像是接口异常，本轮放弃（保留上一版榜单）`);
   }
@@ -148,6 +157,7 @@ export async function runOnce(options = {}) {
         needThrough,
         cacheDir,
         fetchImpl,
+        expectedLastClose: quote.preClose,
       });
 
       if (dktotal < config.universe.minListedBars) return null;
@@ -214,7 +224,10 @@ export async function runOnce(options = {}) {
     generatedAt: shanghaiNow(),
     weekLabel: `${shortDate(window.weekToDate[0])}–${shortDate(window.weekToDate.at(-1))}`,
     hitCount: top.length,
-    droppedCount: stocks.length - rows.length,
+    passed: ranked.length,
+    klineFailed: fetchFailures,
+    snapshotFailedPages,
+    droppedCount: stocks.length - rows.length - fetchFailures,
     boardFailed,
     intervalSec: options.intervalSec ?? config.intervalSec,
   };
@@ -254,7 +267,14 @@ async function main() {
     return;
   }
 
-  const intervalSec = opts.interval ?? (opts.watch || 300);
+  let intervalSec;
+  try {
+    intervalSec = resolveInterval(opts);
+  } catch (error) {
+    console.error(error.message);
+    console.error(USAGE);
+    process.exit(2);
+  }
   const runOptions = {
     top: opts.top,
     outDir: opts.out,
@@ -271,17 +291,26 @@ async function main() {
         `[${result.generatedAt}] ${result.asOf} ${result.mode} n=${result.n} `
         + `候选 ${result.candidates} → 命中 ${result.hitCount}${removedText}，用时 ${result.elapsedMs}ms → ${result.file}`,
       );
+      return true;
     } catch (error) {
       console.error(`[${shanghaiNow()}] 本轮失败：${error.message}（上一版榜单保留）`);
+      return false;
     }
   };
 
-  await run();
-
-  if (opts.watch) {
-    console.error(`常驻模式：每 ${intervalSec} 秒重算一次，Ctrl+C 退出`);
-    setInterval(run, intervalSec * 1000);
+  if (!opts.watch) {
+    const ok = await run();
+    if (!ok) process.exitCode = 1;
+    return;
   }
+
+  console.error(`常驻模式：每 ${intervalSec} 秒重算一次，Ctrl+C 退出`);
+  // 自调度而不是 setInterval：一轮没跑完就不会叠下一轮。
+  const loop = async () => {
+    await run();
+    setTimeout(loop, intervalSec * 1000);
+  };
+  await loop();
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
