@@ -12,9 +12,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { loadConfig } from './lib/config.mjs';
-import { resolveWindow } from './lib/calendar.mjs';
+import { fetchCalendarDates, loadCalendar, resolveWindow, saveCalendar } from './lib/calendar.mjs';
 import { fetchSnapshot, inUniverse } from './lib/snapshot.mjs';
-import { fetchBars, getBarWithFallback, loadBars } from './lib/klines.mjs';
+import { getBarWithFallback, loadBars } from './lib/klines.mjs';
 import { fetchBoards, pickMainBoards } from './lib/boards.mjs';
 import { fetchIndices, fetchQuotes } from './lib/tencent.mjs';
 import { loadUniverse, mergeQuotes, saveUniverse } from './lib/universe.mjs';
@@ -22,7 +22,6 @@ import { evaluateStock, rankRows } from './lib/rules.mjs';
 import { renderCsv, renderHtml } from './lib/report.mjs';
 import { mapLimit } from './lib/http.mjs';
 
-const INDEX_SECID = '1.000001';
 const TZ = 'Asia/Shanghai';
 
 const USAGE = `主线动量选股
@@ -133,9 +132,17 @@ export async function runOnce(options = {}) {
   if (Number.isFinite(options.top) && options.top > 0) overrides.top = options.top;
   const config = loadConfig(overrides);
 
-  // 1. 交易日历由上证指数日 K 推导，避免自己维护节假日表。
-  const indexBars = await fetchBars(INDEX_SECID, { fetchImpl, limit: 400 });
-  const tradingDates = indexBars.bars.map((bar) => bar.date);
+  // 1. 交易日历由指数日 K 推导：东财优先、新浪兜底，都挂了用当天缓存。
+  let tradingDates;
+  try {
+    tradingDates = await fetchCalendarDates({ fetchImpl });
+    saveCalendar(dataDir, tradingDates);
+  } catch (error) {
+    const cached = loadCalendar(dataDir);
+    if (!cached) throw error;
+    console.error(`交易日历改用本地缓存（${error.message}）`);
+    tradingDates = cached;
+  }
 
   const window = resolveWindow({ now: options.now, tradingDates });
   const asOf = window.asOf;

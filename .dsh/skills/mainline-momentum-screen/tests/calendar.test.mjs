@@ -69,3 +69,18 @@ test('09:26 集合竞价已撮合，按盘中口径（不落回昨天）', () =>
   assert.equal(w.mode, 'live');
   assert.equal(w.n, 4);
 });
+
+test('日历缓存可落盘读回，且拉取失败时退回缓存', async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { saveCalendar, loadCalendar, fetchCalendarDates } = await import('../scripts/lib/calendar.mjs');
+
+  const dir = mkdtempSync(join(tmpdir(), 'cal-'));
+  saveCalendar(dir, ['2026-12-08', '2026-12-09']);
+  assert.deepEqual(loadCalendar(dir), ['2026-12-08', '2026-12-09']);
+
+  const failing = async () => { throw new Error('eastmoney down'); };
+  assert.deepEqual(loadCalendar(mkdtempSync(join(tmpdir(), 'cal-empty-'))), null);
+  await assert.rejects(() => fetchCalendarDates({ fetchImpl: failing }));
+});
