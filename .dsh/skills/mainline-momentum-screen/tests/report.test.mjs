@@ -84,3 +84,9 @@ test('HTML 按通道分成三个 tab，各自一张表', () => {
   assert.ok(html.indexOf('600002') > html.indexOf('data-panel="B"'), '二波股应落在 B 面板里');
   assert.match(html, /首轮启动<i>1<\/i>/);
 });
+
+test('数据源标注能区分 AShareHub 链路', () => {
+  const html = renderHtml({ rows, meta: { ...meta, source: 'sina+ashare' }, prevCodes: [] });
+  assert.match(html, /AShareHub 日线/);
+  assert.ok(!html.includes('东方财富前复权日 K'));
+});

@@ -28,10 +28,19 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 - `out/<asOf>/index.html`：榜单页，自带 `<meta refresh>`，`--watch` 时会自己刷新
 - `out/<asOf>/screen.csv`：同内容 CSV，带 BOM，Excel 直接开
 - `out/index.html`：始终指向最新一版
-- `data/klines/`：日 K 缓存，盘中刷新全部命中缓存
+- `data/klines/`：老链路的东财日 K 缓存
+- `data/ashare/`：AShareHub 的日线/元数据缓存，外加当天额度计数 `quota.json`
 - `data/universe.json`：全市场代码表，供新浪失败时的腾讯兜底使用
 
 跑完在 stderr 打一行：`候选 X → 命中 Y，用时 Zms`。
+
+## 数据源
+
+默认走 AShareHub（`ASHAREHUB_API_KEY` 放在 `.env.local`）：日线是**按交易日一次拿全市场**，一天 5–13 次调用就够，盘中刷新全命中缓存、不再耗额度。盘中价格仍用新浪快照，缺页时腾讯补。
+
+- 没有 key、或加 `--legacy`：自动退回东财逐只日 K 的老链路。
+- 每天额度用满 95 次会直接拒绝再请求，保护那 100 次上限。
+- 周涨幅用**每日涨跌幅连乘**算，除权日天然正确。
 
 ## 口径（改参数看 `scripts/lib/config.mjs`）
 

@@ -6,9 +6,12 @@
 
 const MODE_LABEL = { pre: '盘前（用上一交易日收盘）', live: '盘中', post: '收盘后' };
 const SOURCE_LABEL = {
-  sina: '新浪行情快照',
-  'sina+tencent': '新浪行情快照（腾讯补齐缺页）',
-  tencent: '腾讯行情快照（新浪不可用）',
+  sina: '新浪快照 + 东财前复权日 K',
+  'sina+tencent': '新浪快照（腾讯补齐缺页）+ 东财前复权日 K',
+  tencent: '腾讯快照 + 东财前复权日 K',
+  'sina+ashare': '新浪快照 + AShareHub 日线',
+  'sina+tencent+ashare': '新浪快照（腾讯补齐缺页）+ AShareHub 日线',
+  'tencent+ashare': '腾讯快照 + AShareHub 日线',
 };
 
 /** 三个阶段，顺序就是排序优先级。 */
@@ -191,7 +194,7 @@ ${panels}
 </details>
 
 <footer>
-  数据源：${escapeHtml(SOURCE_LABEL[meta.source] ?? '新浪行情快照')} + 东方财富前复权日 K${meta.boardFailed ? '（板块接口本轮失败，板块列留空）' : ''}。<br>
+  数据源：${escapeHtml(SOURCE_LABEL[meta.source] ?? '新浪行情快照')}${meta.boardFailed ? '（板块接口本轮失败，板块列留空）' : ''}。<br>
   这是按动量规则筛出的<strong>候选池</strong>，不是买入指令；规则在缩量退潮期会集体失效。
 </footer>
 
