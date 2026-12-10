@@ -97,5 +97,5 @@ export function rankRows(rows, config) {
       || b.week2Pct - a.week2Pct
       || (b.amount ?? 0) - (a.amount ?? 0)
     ))
-    .slice(0, config.top ?? rows.length);
+    .slice(0, Number(config.top) > 0 ? config.top : rows.length);
 }

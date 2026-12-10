@@ -68,3 +68,19 @@ test('指数环境条渲染在页头，跌的标绿', () => {
   assert.match(html, /-0.19%/);
   assert.match(html, /腾讯补齐缺页/);
 });
+
+const rowB = { ...rows[0], code: '600002', name: '二波股', channel: 'B', week1Pct: 30, week2Pct: 12 };
+const rowA2 = { ...rows[0], code: '600003', name: '加速股', channel: 'A2', week1Pct: 15, week2Pct: 11 };
+
+test('HTML 按通道分成三个 tab，各自一张表', () => {
+  const html = renderHtml({ rows: [rows[0], rowA2, rowB], meta, prevCodes: [] });
+
+  assert.equal((html.match(/data-tab="/g) ?? []).length, 3);
+  assert.equal((html.match(/class="panel tab-panel/g) ?? []).length, 3);
+  assert.match(html, /首轮启动/);
+  assert.match(html, /加速确认/);
+  assert.match(html, /二波接力/);
+  assert.match(html, /data-panel="B"/);
+  assert.ok(html.indexOf('600002') > html.indexOf('data-panel="B"'), '二波股应落在 B 面板里');
+  assert.match(html, /首轮启动<i>1<\/i>/);
+});

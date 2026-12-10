@@ -19,7 +19,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs
 # 盘中每 5 分钟重算，页面自动刷新
 node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --watch 300
 
-# 只要 20 只，并且把已涨停/一字板的直接剔掉
+# 每个 tab 最多 20 只，并且把已涨停/一字板的直接剔掉
 node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-limit-up
 ```
 
@@ -42,7 +42,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 | 通道 A2 | 上周涨幅 ∈ (10%, 20%] 且 本周涨幅 ≥ 3% × N |
 | 通道 B | 上周涨幅 > 20% 且 本周涨幅 > 5% |
 | 风险 | 本周阴线 ≤ 2 **且** 跌停 = 0 |
-| 排序 | A > A2 > B，同通道按本周涨幅降序，再按成交额 |
+| 排序 | 分 tab 展示；每个 tab 内按本周涨幅降序、再按成交额 |
 
 - `N` = 本周已开始的交易日数。周三盘中 N=3，阈值 9%。
 - 周一盘前（集合竞价还没撮合）自动回落到上周五，N=5。
@@ -54,7 +54,8 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 
 - **指数条**：页头第一行是上证/深证/创业板/科创50 的当日涨跌，只做环境参考。这套规则是纯动量，指数集体走弱时出票质量会明显下降，别把它当买入信号。
 - **数据源**：页脚写清本轮用的是新浪快照、还是新浪缺页后由腾讯补齐、还是新浪整体不可用只剩腾讯。
-- **通道**：A 是首波启动，A2 是加速确认，B 是错过第一波后的二波。A 优先。
+- **三个 tab**：`首轮启动 A` / `加速确认 A2` / `二波接力 B`，每个 tab 只放本通道的票，各自按本周涨幅降序。默认不截断；`--top N` 是"每个 tab 最多 N 只"。
+- **为什么分 tab**：只做一张表时，A 通道的票会按优先级把所有名额吃光，A2/B 永远看不到——三个阶段的票必须分开摆。
 - **阴线 / 跌停**：本周的纪律计数，含今天那根没走完的 K。
 - **标记**：`涨停` / `一字` 表示现在买不进，默认只标红不剔除（要剔除加 `--exclude-limit-up`）。
 - **板块**：只展示不参与筛选（这是和用户确认过的口径）。

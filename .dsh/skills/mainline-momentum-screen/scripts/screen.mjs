@@ -113,6 +113,16 @@ function shortDate(date) {
   return `${date.slice(5, 7)}/${date.slice(8, 10)}`;
 }
 
+function limitPerChannel(rows, perChannel) {
+  if (!(Number(perChannel) > 0)) return rows;
+  const counts = new Map();
+  return rows.filter((row) => {
+    const used = (counts.get(row.channel) ?? 0) + 1;
+    counts.set(row.channel, used);
+    return used <= perChannel;
+  });
+}
+
 function previousTradingDate(tradingDates, date) {
   return tradingDates.filter((tradingDate) => tradingDate < date).at(-1);
 }
@@ -230,11 +240,12 @@ export async function runOnce(options = {}) {
   const filtered = options.excludeLimitUp
     ? ranked.filter((row) => !row.flags.includes('limitUp'))
     : ranked;
-  const top = filtered.slice(0, config.top);
+  // 每个通道各自限额，避免首轮通道把名额吃光、另外两个阶段永远看不到。
+  const top = limitPerChannel(filtered, config.top);
 
   // 4. 板块只给入榜的票补，失败不影响出榜。
   let boardFails = 0;
-  await mapLimit(top, 6, async (row) => {
+  await mapLimit(top.slice(0, 80), 6, async (row) => {
     const names = await fetchBoards(row.code, { fetchImpl });
     if (names.length === 0) boardFails += 1;
     row.board = pickMainBoards(names, 3).join(' / ');

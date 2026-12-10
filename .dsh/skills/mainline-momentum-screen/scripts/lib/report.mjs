@@ -1,5 +1,5 @@
 /**
- * 榜单渲染：自刷新 HTML + CSV。
+ * 榜单渲染：按通道分三个 tab 的自刷新 HTML + 一份全量 CSV。
  *
  * 页面不依赖外链资源，双击打开即可；--watch 时靠 meta refresh 自动刷新。
  */
@@ -10,6 +10,15 @@ const SOURCE_LABEL = {
   'sina+tencent': '新浪行情快照（腾讯补齐缺页）',
   tencent: '腾讯行情快照（新浪不可用）',
 };
+
+/** 三个阶段，顺序就是排序优先级。 */
+const CHANNELS = [
+  { key: 'A', label: '首轮启动', hint: '上周 0–10%，本周按每日 3% 加速' },
+  { key: 'A2', label: '加速确认', hint: '上周 10–20%，本周继续加速' },
+  { key: 'B', label: '二波接力', hint: '上周 >20%，错过第一波之后的二波' },
+];
+
+const COLUMNS = ['代码', '名称', '板块', '通道', '上周%', '本周%', '阴线', '跌停', '今日%', '现价', '成交额(亿)', '换手', '流通市值(亿)', '标记'];
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -25,9 +34,7 @@ function pct(value) {
 }
 
 function yi(value) {
-  return `${(Number(value) || 0) / 1e8 < 1
-    ? `${((Number(value) || 0) / 1e8).toFixed(2)}`
-    : `${((Number(value) || 0) / 1e8).toFixed(1)}`}`;
+  return `${((Number(value) || 0) / 1e8).toFixed(2)}`;
 }
 
 function cellClass(value) {
@@ -62,13 +69,46 @@ function rowHtml(row, prevCodes) {
   </tr>`;
 }
 
+function tableHead() {
+  return `<thead><tr>${COLUMNS.map((column) => `<th>${column}</th>`).join('')}</tr></thead>`;
+}
+
+function panelHtml({ key, rows, prevCodes, active }) {
+  const body = rows.length
+    ? rows.map((row) => rowHtml(row, prevCodes)).join('\n')
+    : '<tr><td colspan="14" class="empty">本轮没有这一类的票</td></tr>';
+
+  return `<section class="panel tab-panel${active ? ' active' : ''}" data-panel="${key}">
+<table>${tableHead()}<tbody>
+${body}
+</tbody></table>
+</section>`;
+}
+
 export function renderHtml({ rows, meta, prevCodes }) {
-  const body = rows.map((row) => rowHtml(row, prevCodes)).join('\n');
+  const byChannel = new Map(CHANNELS.map((channel) => [channel.key, []]));
+  for (const row of rows) byChannel.get(row.channel)?.push(row);
+
   const missingKlines = Number(meta.klineFailed) || 0;
   const missingPages = Number(meta.snapshotFailedPages) || 0;
   const warning = missingKlines || missingPages
     ? `<div class="warn">数据不完整：日 K 缺失 ${missingKlines} 只、快照漏 ${missingPages} 页，本轮榜单可能漏票，别当成收盘定稿。</div>`
     : '';
+
+  const tabs = CHANNELS.map((channel, index) => {
+    const count = byChannel.get(channel.key).length;
+    return `<button class="tab${index === 0 ? ' active' : ''}" data-tab="${channel.key}" type="button">
+      <span class="label">${channel.label}<i>${count}</i></span>
+      <em>${channel.hint}</em>
+    </button>`;
+  }).join('');
+
+  const panels = CHANNELS.map((channel, index) => panelHtml({
+    key: channel.key,
+    rows: byChannel.get(channel.key),
+    prevCodes,
+    active: index === 0,
+  })).join('\n');
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -82,7 +122,7 @@ export function renderHtml({ rows, meta, prevCodes }) {
   *{box-sizing:border-box}
   body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#16222f 0%,var(--bg) 55%);color:var(--text);
        font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;padding:28px 32px 48px}
-  header{display:flex;flex-wrap:wrap;gap:14px;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+  header{display:flex;flex-wrap:wrap;gap:14px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
   h1{font-size:20px;margin:0;letter-spacing:.5px}
   h1 span{color:var(--gold)}
   .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -90,7 +130,21 @@ export function renderHtml({ rows, meta, prevCodes }) {
   .chip b{color:var(--text);font-weight:600}
   .chip.idx{border-color:rgba(224,178,91,.35)}
   .chip.idx b{color:inherit}
+  .warn{margin-bottom:12px;border:1px solid rgba(245,71,91,.45);background:rgba(245,71,91,.08);
+        color:#fca5b3;border-radius:10px;padding:9px 12px;font-size:13px}
+  .tabs{display:flex;gap:10px;margin:6px 0 14px;flex-wrap:wrap}
+  .tab{display:flex;flex-direction:column;align-items:flex-start;gap:2px;cursor:pointer;
+       background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 16px;color:var(--muted);
+       font:inherit;text-align:left;transition:border-color .15s,color .15s}
+  .tab:hover{border-color:rgba(224,178,91,.45)}
+  .tab .label{color:var(--text);font-size:14px;font-weight:600}
+  .tab .label i{font-style:normal;margin-left:8px;font-size:12px;color:var(--gold)}
+  .tab em{font-style:normal;font-size:11px;color:var(--muted)}
+  .tab.active{border-color:var(--gold);background:rgba(224,178,91,.1)}
+  .tab.active .label{color:var(--gold)}
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;overflow:auto}
+  .tab-panel{display:none}
+  .tab-panel.active{display:block}
   table{border-collapse:collapse;width:100%;min-width:1080px}
   th,td{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid rgba(31,41,55,.7)}
   th{position:sticky;top:0;background:#0f1520;color:var(--muted);font-weight:500;font-size:12px;z-index:1}
@@ -106,11 +160,9 @@ export function renderHtml({ rows, meta, prevCodes }) {
   .ch-B{color:#7dd3fc;border-color:rgba(125,211,252,.5)}
   .board{color:var(--muted);max-width:220px;overflow:hidden;text-overflow:ellipsis}
   .flags{color:var(--gold)}
-  .warn{margin-bottom:12px;border:1px solid rgba(245,71,91,.45);background:rgba(245,71,91,.08);
-        color:#fca5b3;border-radius:10px;padding:9px 12px;font-size:13px}
+  .empty{text-align:center;color:var(--muted);padding:28px}
   details{margin:14px 0 0;color:var(--muted);font-size:12px}
   summary{cursor:pointer;color:var(--text)}
-  code{color:var(--gold)}
   footer{margin-top:18px;color:var(--muted);font-size:12px;line-height:1.8}
 </style>
 </head>
@@ -123,31 +175,18 @@ export function renderHtml({ rows, meta, prevCodes }) {
     <span class="chip">本周交易日 <b>${meta.n}</b></span>
     <span class="chip">基准周 <b>${escapeHtml(meta.weekLabel)}</b></span>
     <span class="chip">通过 <b>${meta.passed ?? meta.hitCount}</b> · 显示 <b>${meta.hitCount}</b></span>
-    <span class="chip">剔除 <b>${meta.droppedCount}</b></span>
     <span class="chip">生成 <b>${escapeHtml(meta.generatedAt)}</b></span>
   </div>
 </header>
 ${warning}
-<div class="panel">
-<table>
-  <thead>
-    <tr>
-      <th>代码</th><th>名称</th><th>板块</th><th>通道</th>
-      <th>上周%</th><th>本周%</th><th>阴线</th><th>跌停</th><th>今日%</th>
-      <th>现价</th><th>成交额(亿)</th><th>换手</th><th>流通市值(亿)</th><th>标记</th>
-    </tr>
-  </thead>
-  <tbody>
-${body || '<tr><td colspan="14" style="text-align:center;color:#8b98a9;padding:28px">本轮没有命中的票</td></tr>'}
-  </tbody>
-</table>
-</div>
+<nav class="tabs">${tabs}</nav>
+${panels}
 
 <details>
   <summary>规则口径</summary>
   <p>
-    A：上周涨幅 ∈ (0%, 10%] 且本周涨幅 ≥ 3%×N；A2：上周 ∈ (10%, 20%] 且本周 ≥ 3%×N；
-    B：上周 &gt; 20% 且本周 &gt; 5%。风险：本周阴线 ≤ 2 且跌停 = 0。本周涨幅 = 现价 ÷ 上周最后一个交易日收盘 − 1（前复权）。
+    A 首轮：上周涨幅 ∈ (0%, 10%] 且本周涨幅 ≥ 3%×N；A2 加速：上周 ∈ (10%, 20%] 且本周 ≥ 3%×N；
+    B 二波：上周 &gt; 20% 且本周 &gt; 5%。风险：本周阴线 ≤ 2 且跌停 = 0。本周涨幅 = 现价 ÷ 上周最后一个交易日收盘 − 1（前复权）。
   </p>
 </details>
 
@@ -155,11 +194,24 @@ ${body || '<tr><td colspan="14" style="text-align:center;color:#8b98a9;padding:2
   数据源：${escapeHtml(SOURCE_LABEL[meta.source] ?? '新浪行情快照')} + 东方财富前复权日 K${meta.boardFailed ? '（板块接口本轮失败，板块列留空）' : ''}。<br>
   这是按动量规则筛出的<strong>候选池</strong>，不是买入指令；规则在缩量退潮期会集体失效。
 </footer>
+
+<script>
+  document.querySelectorAll('.tab').forEach(function (button) {
+    button.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (item) {
+        item.classList.toggle('active', item === button);
+      });
+      document.querySelectorAll('.tab-panel').forEach(function (panel) {
+        panel.classList.toggle('active', panel.dataset.panel === button.dataset.tab);
+      });
+    });
+  });
+</script>
 </body>
 </html>`;
 }
 
-const CSV_HEADERS = ['代码', '名称', '板块', '通道', '上周%', '本周%', '本周阴线', '跌停', '今日%', '现价', '成交额(亿)', '换手%', '流通市值(亿)', '标记'];
+export { COLUMNS as CSV_HEADERS };
 
 export function renderCsv(rows) {
   const lines = rows.map((row) => [
@@ -182,5 +234,5 @@ export function renderCsv(rows) {
     return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   }).join(','));
 
-  return `\ufeff${CSV_HEADERS.join(',')}\n${lines.join('\n')}\n`;
+  return `\ufeff${COLUMNS.join(',')}\n${lines.join('\n')}\n`;
 }

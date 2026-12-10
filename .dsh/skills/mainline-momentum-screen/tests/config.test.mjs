@@ -9,7 +9,7 @@ test('loadConfig 深合并且不改动 DEFAULTS', () => {
   assert.equal(config.top, 10);
   assert.equal(config.channels.A.week1Max, 12);
   assert.equal(config.channels.A.factor, 3);
-  assert.equal(DEFAULTS.top, 30);
+  assert.equal(DEFAULTS.top, 0);
   assert.equal(DEFAULTS.channels.A.week1Max, 10);
 });
 

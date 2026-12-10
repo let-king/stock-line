@@ -38,7 +38,8 @@ export const DEFAULTS = {
     B: { week1Min: 20, week2Min: 5 },
   },
   risk: { maxDownDays: 2, maxLimitDown: 0, limitPct: 9.8 },
-  top: 30,
+  /** 每个通道最多显示多少只；0 表示不截断。 */
+  top: 0,
   intervalSec: 300,
   concurrency: 20,
 };
