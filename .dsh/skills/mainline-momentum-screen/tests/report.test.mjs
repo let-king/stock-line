@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { renderCsv, renderHtml } from '../scripts/lib/report.mjs';
+
+const rows = [{
+  code: '600519',
+  name: '贵州茅台',
+  board: '白酒/食品饮料',
+  channel: 'A',
+  week1Pct: 5.2,
+  week2Pct: 9.1,
+  todayPct: 1.4,
+  downDays: 0,
+  limitDowns: 0,
+  price: 1523,
+  amount: 4.7e9,
+  turnover: 0.25,
+  marketCap: 1.9e12,
+  flags: [],
+}];
+
+const meta = {
+  asOf: '2026-12-09',
+  mode: 'post',
+  n: 3,
+  generatedAt: '2026-12-10 09:30:00',
+  weekLabel: '12/07–12/09',
+  hitCount: 1,
+  droppedCount: 4100,
+  boardFailed: false,
+  intervalSec: 300,
+};
+
+test('HTML 带自刷新、股票行和新进标记', () => {
+  const html = renderHtml({ rows, meta, prevCodes: [] });
+
+  assert.match(html, /http-equiv="refresh" content="300"/);
+  assert.match(html, /600519/);
+  assert.match(html, /贵州茅台/);
+  assert.match(html, /新进/);
+  assert.match(html, /2026-12-09/);
+});
+
+test('HTML 转义名称里的尖括号', () => {
+  const html = renderHtml({ rows: [{ ...rows[0], name: '<script>x</script>' }], meta, prevCodes: [] });
+
+  assert.ok(!html.includes('<script>x</script>'));
+  assert.match(html, /&lt;script&gt;/);
+});
+
+test('CSV 带 BOM、行数 = 数据行 + 表头', () => {
+  const csv = renderCsv(rows);
+
+  assert.equal(csv[0], '\ufeff');
+  assert.equal(csv.trim().split('\n').length, 2);
+  assert.match(csv, /600519/);
+});
