@@ -1,0 +1,100 @@
+/**
+ * 规则引擎：纯函数，不碰网络、不读时钟。
+ *
+ * 输入的 ctx 已经把「上周基准价」和「本周已收盘的日 K」准备好，
+ * 这样边界情况可以在测试里精确构造。
+ */
+
+const EPS = 1e-9;
+
+const CHANNEL_ORDER = { A: 0, A2: 1, B: 2 };
+
+function pickChannel(week1Pct, week2Pct, n, channels) {
+  const need = (factor) => factor * n - EPS;
+
+  if (week1Pct > channels.A.week1Min && week1Pct <= channels.A.week1Max + EPS && week2Pct >= need(channels.A.factor)) {
+    return 'A';
+  }
+  if (week1Pct > channels.A2.week1Min && week1Pct <= channels.A2.week1Max + EPS && week2Pct >= need(channels.A2.factor)) {
+    return 'A2';
+  }
+  if (week1Pct > channels.B.week1Min && week2Pct > channels.B.week2Min) {
+    return 'B';
+  }
+  return null;
+}
+
+/**
+ * @param {object} input 快照行情
+ * @param {object} ctx {weekBars, baseline, prevBaseline, n, config}
+ * @returns {object|null} 命中返回 Row，否则 null
+ */
+export function evaluateStock(input, ctx) {
+  const { weekBars = [], baseline, prevBaseline, n, config } = ctx;
+
+  if (!input || !(input.price > 0)) return null;
+  if (!baseline || !prevBaseline || !(baseline.close > 0) || !(prevBaseline.close > 0)) return null;
+  if (!(n >= 1)) return null;
+
+  const week1Pct = (baseline.close / prevBaseline.close - 1) * 100;
+  const week2Pct = (input.price / baseline.close - 1) * 100;
+  const todayPct = input.preClose > 0 ? (input.price / input.preClose - 1) * 100 : input.pctChg;
+
+  let downDays = 0;
+  let limitDowns = 0;
+  let prevClose = baseline.close;
+
+  for (const bar of weekBars) {
+    if (bar.close < prevClose - EPS) downDays += 1;
+    if (bar.pct <= -config.risk.limitPct + EPS) limitDowns += 1;
+    prevClose = bar.close;
+  }
+
+  // 今天那根还没走完的 K，用快照的现价补上。
+  if (input.price < prevClose - EPS) downDays += 1;
+  if (todayPct <= -config.risk.limitPct + EPS) limitDowns += 1;
+
+  const channel = pickChannel(week1Pct, week2Pct, n, config.channels);
+  if (!channel) return null;
+  if (downDays > config.risk.maxDownDays) return null;
+  if (limitDowns > config.risk.maxLimitDown) return null;
+
+  const flags = [];
+  if (input.preClose > 0) {
+    const limitUpPrice = Math.round(input.preClose * 1.1 * 100) / 100;
+    if (input.price >= limitUpPrice - 0.005) {
+      flags.push('limitUp');
+      if (input.open >= limitUpPrice - 0.005) flags.push('oneWord');
+    }
+  }
+
+  return {
+    code: input.code,
+    name: input.name,
+    channel,
+    week1Pct,
+    week2Pct,
+    todayPct,
+    downDays,
+    limitDowns,
+    price: input.price,
+    amount: input.amount,
+    turnover: input.turnover,
+    marketCap: input.marketCap,
+    flags,
+  };
+}
+
+/**
+ * 通道 A > A2 > B，同通道按本周涨幅、再按成交额降序。
+ */
+export function rankRows(rows, config) {
+  return rows
+    .filter((row) => row && row.channel)
+    .sort((a, b) => (
+      CHANNEL_ORDER[a.channel] - CHANNEL_ORDER[b.channel]
+      || b.week2Pct - a.week2Pct
+      || (b.amount ?? 0) - (a.amount ?? 0)
+    ))
+    .slice(0, config.top ?? rows.length);
+}
