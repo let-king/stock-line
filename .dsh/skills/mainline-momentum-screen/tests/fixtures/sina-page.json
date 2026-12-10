@@ -1,0 +1,8 @@
+[
+  {"symbol":"bj920000","code":"920000","name":"安徽凤凰","trade":"9.630","settlement":"9.730","open":"9.840","high":"9.890","low":"9.500","changepercent":-1.028,"volume":291890,"amount":2830676,"turnoverratio":0.50681,"nmc":55462.949775,"mktcap":88287.84},
+  {"symbol":"sh600519","code":"600519","name":"贵州茅台","trade":"1523.000","settlement":"1502.000","open":"1510.000","high":"1529.500","low":"1503.100","changepercent":1.398,"volume":31394,"amount":4767744670,"turnoverratio":0.25,"nmc":191300000,"mktcap":191300000},
+  {"symbol":"sz300750","code":"300750","name":"宁德时代","trade":"260.000","settlement":"255.000","open":"256.000","high":"262.000","low":"255.000","changepercent":1.961,"volume":1000,"amount":26000000,"turnoverratio":0.9,"nmc":100000000,"mktcap":120000000},
+  {"symbol":"sz000002","code":"000002","name":"万  科Ａ","trade":"7.200","settlement":"7.150","open":"7.160","high":"7.250","low":"7.100","changepercent":0.699,"volume":500000,"amount":3600000,"turnoverratio":0.5,"nmc":70000000,"mktcap":85000000},
+  {"symbol":"sz000004","code":"000004","name":"*ST国华","trade":"5.000","settlement":"5.100","open":"5.050","high":"5.100","low":"4.950","changepercent":-1.961,"volume":1000,"amount":5000,"turnoverratio":0.1,"nmc":300000,"mktcap":400000},
+  {"symbol":"sh600001","code":"600001","name":"邯郸钢铁","trade":"0.000","settlement":"0.000","open":"0.000","high":"0.000","low":"0.000","changepercent":0,"volume":0,"amount":0,"turnoverratio":0,"nmc":0,"mktcap":0}
+]
