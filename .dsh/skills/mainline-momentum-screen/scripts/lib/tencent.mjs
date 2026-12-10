@@ -15,6 +15,9 @@ const HEADERS = {
   Referer: 'https://finance.qq.com/',
 };
 
+const KLINE_URL = (symbol, limit) => 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get'
+  + `?param=${symbol},day,,,${limit},qfq`;
+
 export const INDEX_CODES = [
   { code: 'sh000001', label: '上证' },
   { code: 'sz399001', label: '深证' },
@@ -119,4 +122,41 @@ export async function fetchIndices({ fetchImpl = globalThis.fetch, codes = INDEX
       return { code: item.code, label: item.label, name: row.name, price: row.price, pctChg: row.pctChg, date: row.date };
     })
     .filter(Boolean);
+}
+
+/**
+ * 腾讯前复权日 K（一次一只，最多几百根）。
+ * 返回的字段对齐 AShareHub 的日线：pct / preClose 由前一日收盘推出来，amount 缺省。
+ */
+export async function fetchDailyKline(code, { limit = 300, fetchImpl = globalThis.fetch } = {}) {
+  const symbol = tencentCode(code);
+  const response = await fetchImpl(KLINE_URL(symbol, limit), { headers: HEADERS });
+  if (!response.ok) throw new Error(`腾讯日 K HTTP ${response.status}`);
+
+  const json = await response.json();
+  const data = json?.data?.[symbol];
+  const rows = data?.qfqday ?? data?.day;
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error(`腾讯日 K 无数据 ${code}`);
+
+  const bars = [];
+  let preClose = null;
+  for (const row of rows) {
+    const [date, open, close, high, low, volume] = row;
+    const closeNum = Number(close);
+    const pct = preClose && preClose > 0 ? (closeNum / preClose - 1) * 100 : 0;
+    bars.push({
+      date,
+      open: Number(open),
+      close: closeNum,
+      high: Number(high),
+      low: Number(low),
+      preClose: preClose ?? Number(open),
+      pct,
+      vol: Number(volume) * 100,
+      amount: 0,
+      turnover: 0,
+    });
+    preClose = closeNum;
+  }
+  return bars;
 }

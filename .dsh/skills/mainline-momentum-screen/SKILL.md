@@ -45,7 +45,11 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 ## 回归验证
 
 ```bash
-node .dsh/skills/mainline-momentum-screen/scripts/backtest.mjs --months 2
+# 先灌一年历史（腾讯前复权日 K，约 3 分钟，不占 AShareHub 额度）
+node .dsh/skills/mainline-momentum-screen/scripts/fetch-history.mjs --limit 300
+
+# 再跑回归（有本地历史库时优先用它）
+node .dsh/skills/mainline-momentum-screen/scripts/backtest.mjs --months 12
 ```
 
 口径：每周最后一个交易日收盘出信号 → 次一交易日**开盘**买入 → 持有 5 个交易日**收盘**卖出（`--hold` 可改）。次日开盘即涨停的记「买不进」，单独统计，不混进主收益。同时给出同期全市场等权基准。

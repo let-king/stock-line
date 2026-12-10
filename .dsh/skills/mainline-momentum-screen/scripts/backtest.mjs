@@ -7,7 +7,7 @@
  *   node scripts/backtest.mjs --since 20261001 --hold 5
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { loadConfig } from './lib/config.mjs';
@@ -27,6 +27,10 @@ function today() {
 
 function compact(date) {
   return date.replaceAll('-', '');
+}
+
+function dailySize(store, date) {
+  return date ? store.get(date)?.size ?? 0 : 0;
 }
 
 const CHANNEL_LABEL = { A: '首轮 A', A2: '加速 A2', B: '二波 B' };
@@ -73,9 +77,47 @@ async function main() {
   const fetchStart = shiftDays(since, -21);
   const fetchEnd = end;
 
-  console.error(`读取交易日历 ${fetchStart} → ${fetchEnd}`);
-  const calendar = await fetchTradeCalendar(compact(fetchStart), compact(fetchEnd), { dataDir, apiKey });
-  const tradingDates = calendar.filter((date) => date >= fetchStart && date <= fetchEnd);
+  // 优先用本地历史库（东财免费源攒下来的），没有才走 AShareHub 按日拉。
+  const historyDir = join(dataDir, 'history');
+  const historyStore = new Map();
+  if (existsSync(historyDir)) {
+    for (const file of readdirSync(historyDir).filter((name) => /^\d{6}\.json$/.test(name))) {
+      const code = file.slice(0, 6);
+      let bars;
+      try {
+        bars = JSON.parse(readFileSync(join(historyDir, file), 'utf8')).bars ?? [];
+      } catch {
+        continue;
+      }
+      for (const bar of bars) {
+        if (bar.date < fetchStart) continue;
+        if (!historyStore.has(bar.date)) historyStore.set(bar.date, new Map());
+        historyStore.get(bar.date).set(code, bar);
+      }
+    }
+  }
+
+  const historyDates = [...historyStore.keys()].sort();
+  // 只有历史库覆盖了足够多的票才算数，否则样本会小得离谱还看不出来。
+  const coverage = dailySize(historyStore, historyDates.at(-1));
+  const useHistory = historyDates.length >= 40 && coverage >= 2000;
+
+  let tradingDates;
+  let dailyByDate;
+  if (useHistory) {
+    tradingDates = historyDates.filter((date) => date >= fetchStart && date <= fetchEnd);
+    dailyByDate = historyStore;
+    console.error(`使用本地历史库：${historyDates.length} 个交易日（${historyDates[0]} → ${historyDates.at(-1)}）`);
+  } else {
+    console.error(`读取交易日历 ${fetchStart} → ${fetchEnd}`);
+    const calendar = await fetchTradeCalendar(compact(fetchStart), compact(fetchEnd), { dataDir, apiKey });
+    tradingDates = calendar.filter((date) => date >= fetchStart && date <= fetchEnd);
+    console.error('拉取日线（按日缓存，首次较慢）');
+    dailyByDate = new Map();
+    for (const date of tradingDates) {
+      dailyByDate.set(date, await fetchDaily(compact(date), { dataDir, apiKey }));
+    }
+  }
 
   console.error('读取股票基础信息');
   const metaRows = await fetchStocks({ dataDir, apiKey });
@@ -87,12 +129,6 @@ async function main() {
     return true;
   });
   console.error(`股票池 ${universe.length} 只`);
-
-  console.error('拉取日线（按日缓存，首次较慢）');
-  const dailyByDate = new Map();
-  for (const date of tradingDates) {
-    dailyByDate.set(date, await fetchDaily(compact(date), { dataDir, apiKey }));
-  }
 
   // 每周最后一个交易日作为信号日；需要之后还有 hold 个交易日才能评估。
   const byWeek = new Map();
