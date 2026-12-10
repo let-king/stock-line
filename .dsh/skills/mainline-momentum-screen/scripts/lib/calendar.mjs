@@ -1,0 +1,95 @@
+/**
+ * 交易日历与「本周 / 上周」窗口解析。
+ *
+ * 日历本身不硬编码：由指数日 K 的日期序列推导，节假日自动跟随数据源。
+ * 这里是全项目唯一处理「今天是星期几、几点、算不算本周」的地方。
+ */
+
+const TZ = 'Asia/Shanghai';
+const DAY_MS = 86400000;
+
+function shanghaiParts(now) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const pick = (type) => parts.find((part) => part.type === type).value;
+  return {
+    date: `${pick('year')}-${pick('month')}-${pick('day')}`,
+    time: `${pick('hour')}:${pick('minute')}`,
+  };
+}
+
+function shiftDays(dateStr, days) {
+  return new Date(new Date(`${dateStr}T00:00:00Z`).getTime() + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** 该日期所在自然周的周一。 */
+export function weekStart(dateStr) {
+  const date = new Date(`${dateStr}T00:00:00Z`);
+  const offset = (date.getUTCDay() + 6) % 7;
+  return shiftDays(dateStr, -offset);
+}
+
+/**
+ * @param {object} args
+ * @param {Date} [args.now]
+ * @param {string[]} args.tradingDates 升序的交易日（YYYY-MM-DD）
+ * @param {string} [args.openTime]
+ * @param {string} [args.closeTime]
+ * @returns {{asOf: string, mode: 'pre'|'live'|'post', n: number, week: string[],
+ *   weekToDate: string[], prevWeek: string[], prevPrevWeek: string[]}}
+ */
+export function resolveWindow({ now = new Date(), tradingDates, openTime = '09:30', closeTime = '15:00' }) {
+  const dates = [...tradingDates].sort();
+  if (dates.length === 0) throw new Error('交易日历为空');
+
+  const { date: today, time } = shanghaiParts(now);
+  const before = dates.filter((date) => date < today);
+  const notAfter = dates.filter((date) => date <= today);
+
+  let asOf;
+  let mode;
+  if (dates.includes(today)) {
+    if (time < openTime) {
+      // 盘前：今天还没开盘，一切都以昨天的收盘为准。
+      asOf = before.at(-1);
+      mode = 'pre';
+    } else if (time <= closeTime) {
+      asOf = today;
+      mode = 'live';
+    } else {
+      asOf = today;
+      mode = 'post';
+    }
+  } else {
+    asOf = notAfter.at(-1);
+    mode = 'post';
+  }
+
+  if (!asOf) throw new Error(`交易日历不覆盖 ${today}`);
+
+  const start = weekStart(asOf);
+  const prevStart = shiftDays(start, -7);
+  const prevPrevStart = shiftDays(start, -14);
+
+  const week = dates.filter((date) => weekStart(date) === start);
+  const weekToDate = week.filter((date) => date <= asOf);
+
+  return {
+    asOf,
+    mode,
+    n: weekToDate.length,
+    week,
+    weekToDate,
+    prevWeek: dates.filter((date) => weekStart(date) === prevStart),
+    prevPrevWeek: dates.filter((date) => weekStart(date) === prevPrevStart),
+  };
+}
