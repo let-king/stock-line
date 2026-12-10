@@ -42,6 +42,16 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 - 每天额度用满 95 次会直接拒绝再请求，保护那 100 次上限。
 - 周涨幅用**每日涨跌幅连乘**算，除权日天然正确。
 
+## 回归验证
+
+```bash
+node .dsh/skills/mainline-momentum-screen/scripts/backtest.mjs --months 2
+```
+
+口径：每周最后一个交易日收盘出信号 → 次一交易日**开盘**买入 → 持有 5 个交易日**收盘**卖出（`--hold` 可改）。次日开盘即涨停的记「买不进」，单独统计，不混进主收益。同时给出同期全市场等权基准。
+
+输出：控制台按通道汇总（胜率/平均/中位/最好/最差/均浮盈/均回撤）+ `out/backtest/*.csv` 逐笔明细。
+
 ## 口径（改参数看 `scripts/lib/config.mjs`）
 
 | 项 | 规则 |
