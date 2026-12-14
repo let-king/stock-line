@@ -17,7 +17,7 @@ const HEADERS = {
 };
 
 /** 上海时区的日期，用来给额度计数归档。 */
-function today(now = new Date()) {
+export function quotaDay(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
@@ -49,7 +49,7 @@ function readQuota(dataDir) {
   }
 }
 
-export function quotaUsed(dataDir, day = today()) {
+export function quotaUsed(dataDir, day = quotaDay()) {
   const quota = readQuota(dataDir);
   return quota.date === day ? quota.used : 0;
 }
@@ -60,7 +60,7 @@ export function setQuotaForTest(dataDir, quota) {
 }
 
 function bumpQuota(dataDir) {
-  const day = today();
+  const day = quotaDay();
   const quota = readQuota(dataDir);
   const next = { date: day, used: (quota.date === day ? quota.used : 0) + 1 };
   mkdirSync(join(dataDir, 'ashare'), { recursive: true });

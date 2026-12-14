@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { fetchDaily, fetchFundamentals, loadApiKey, quotaUsed, setQuotaForTest } from '../scripts/lib/ashare.mjs';
+import { fetchDaily, fetchFundamentals, loadApiKey, quotaDay, quotaUsed, setQuotaForTest } from '../scripts/lib/ashare.mjs';
 
 const DAILY = readFileSync(new URL('./fixtures/ashare-daily.json', import.meta.url), 'utf8');
 const FUND = readFileSync(new URL('./fixtures/ashare-fund.json', import.meta.url), 'utf8');
@@ -57,7 +57,7 @@ test('fetchFundamentals 把流通市值从万元换成元', async () => {
 test('额度用到上限就拒绝再请求', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ash-'));
   mkdirSync(join(dir, 'ashare'), { recursive: true });
-  setQuotaForTest(dir, { date: '2026-12-10', used: 95 });
+  setQuotaForTest(dir, { date: quotaDay(), used: 95 });
 
   const fetchImpl = fakeFetch(DAILY);
   await assert.rejects(
@@ -65,5 +65,5 @@ test('额度用到上限就拒绝再请求', async () => {
     /额度/,
   );
   assert.equal(fetchImpl.count(), 0, '超额度时不应该发请求');
-  assert.equal(quotaUsed(dir, '2026-12-10'), 95);
+  assert.equal(quotaUsed(dir, quotaDay()), 95);
 });
