@@ -56,6 +56,14 @@ node .dsh/skills/mainline-momentum-screen/scripts/backtest.mjs --months 12
 
 输出：控制台按通道汇总（胜率/平均/中位/最好/最差/均浮盈/均回撤）+ `out/backtest/*.csv` 逐笔明细。
 
+## 交易回放（可视化）
+
+```bash
+node .dsh/skills/mainline-momentum-screen/scripts/make-viz.mjs
+```
+
+把回测的每一笔交易连同前后行情生成 `out/trades/index.html`（单文件，双击打开）。顶部是全部交易的散点带（横轴入场日、纵轴 5 日收益），点圆点跳到该笔；左侧按通道/盈亏/代码筛选，右侧是该股的 K 线，标出信号日、买入点、卖出点。
+
 ## 口径（改参数看 `scripts/lib/config.mjs`）
 
 | 项 | 规则 |

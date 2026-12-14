@@ -139,7 +139,8 @@ export async function fetchDaily(date, { fetchImpl, dataDir, apiKey }) {
 
   const rows = await apiGet('/market/daily', { trade_date: date }, { fetchImpl, dataDir, apiKey });
   const bars = rows.map(toBar);
-  writeCache(file, bars);
+  // 空结果不落盘：当天还没收盘时接口会返回空，缓存住就再也补不回来了。
+  if (bars.length > 0) writeCache(file, bars);
   return new Map(bars.map((bar) => [bar.code, bar]));
 }
 
@@ -157,7 +158,7 @@ export async function fetchFundamentals(date, { fetchImpl, dataDir, apiKey }) {
     marketCap: (Number(row.circ_mv) || 0) * 10000,
     totalCap: (Number(row.total_mv) || 0) * 10000,
   }));
-  writeCache(file, items);
+  if (items.length > 0) writeCache(file, items);
   return new Map(items.map((item) => [item.code, item]));
 }
 
