@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>策略复盘 · 只做确认启动</title>
+<style>
+  :root{--bg:#0a0b0d;--panel:#111318;--line:#232833;--ink:#e9e4d8;--muted:#8a8f9c;--dim:#5c6270;--up:#e5484d;--down:#30a46c;--gold:#d4af37}
+  *{box-sizing:border-box}html,body{height:100%}
+  body{margin:0;color:var(--ink);font:13px/1.5 "PingFang SC","Hiragino Sans GB",system-ui,sans-serif;overflow:hidden;
+    background:radial-gradient(1100px 500px at 15% -10%,#171b23 0,transparent 60%),repeating-linear-gradient(0deg,rgba(255,255,255,.014) 0 1px,transparent 1px 3px),var(--bg);
+    display:flex;flex-direction:column}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:16px 24px 12px;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-family:"Songti SC","Noto Serif SC",serif;font-size:23px;letter-spacing:.1em}
+  h1 em{font-style:normal;color:var(--gold);font-size:11px;letter-spacing:.16em;margin-left:12px;font-family:ui-monospace,Menlo,monospace}
+  .stats{display:flex;gap:20px}
+  .stat{text-align:right}
+  .stat b{display:block;font:600 17px/1.2 ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+  .stat span{font-size:10px;color:var(--muted);letter-spacing:.14em}
+  .pos{color:var(--up)}.neg{color:var(--down)}
+
+  .diag{display:grid;grid-template-columns:1fr 300px;border-bottom:1px solid var(--line);height:224px}
+  .diag-left{position:relative;padding:8px 16px 0}
+  .diag-left h2{margin:4px 0 0;font-size:10px;letter-spacing:.2em;color:var(--muted);font-weight:500}
+  #scatter{display:block;width:100%;height:186px;cursor:crosshair}
+  .diag-right{border-left:1px solid var(--line);padding:12px 16px;overflow:auto}
+  .diag-right h2{margin:0 0 8px;font-size:10px;letter-spacing:.2em;color:var(--muted);font-weight:500}
+  .reason{display:flex;justify-content:space-between;font:11px/1.9 ui-monospace,Menlo,monospace;color:var(--muted)}
+  .reason b{color:var(--ink)}
+  .bar{height:4px;background:#1b2029;margin:2px 0 8px;border-radius:2px;overflow:hidden}
+  .bar i{display:block;height:100%}
+
+  main{flex:1;display:grid;grid-template-columns:380px 1fr;min-height:0}
+  aside{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .filters{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .chip{background:transparent;border:1px solid var(--line);color:var(--muted);padding:4px 9px;font:11px/1 ui-monospace,Menlo,monospace;cursor:pointer;border-radius:2px}
+  .chip:hover{border-color:var(--gold);color:var(--ink)}
+  .chip.on{background:var(--gold);border-color:var(--gold);color:#0a0b0d;font-weight:600}
+  .count{padding:7px 14px;color:var(--dim);font-size:11px;border-bottom:1px solid var(--line)}
+  .list{overflow:auto;flex:1}
+  .row{display:grid;grid-template-columns:66px 1fr 58px 48px;gap:6px;padding:7px 14px;border-bottom:1px solid rgba(35,40,51,.55);cursor:pointer;align-items:center}
+  .row:hover{background:#151922}
+  .row.sel{background:#1b202b;box-shadow:inset 2px 0 0 var(--gold)}
+  .row .c{font:10px/1.3 ui-monospace,Menlo,monospace;color:var(--dim)}
+  .row .n{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .n small{color:var(--dim);margin-left:5px;font-size:10px}
+  .row .r{text-align:right;font:600 12px/1 ui-monospace,Menlo,monospace}
+  .row .t{text-align:right;font:10px/1 ui-monospace,Menlo,monospace;color:var(--dim)}
+
+  .detail{display:flex;flex-direction:column;min-width:0;min-height:0}
+  .dhead{display:flex;align-items:baseline;gap:14px;padding:12px 22px 8px;border-bottom:1px solid var(--line)}
+  .dhead .nm{font-family:"Songti SC",serif;font-size:19px}
+  .dhead .cd{font:11px/1 ui-monospace,Menlo,monospace;color:var(--dim)}
+  .dhead .sp{flex:1}
+  .tag{font:10px/1 ui-monospace,Menlo,monospace;border:1px solid var(--line);padding:3px 6px;color:var(--muted);letter-spacing:.12em}
+  .tag.R{color:var(--up);border-color:#e5484d55}
+  .tag.C{color:var(--gold);border-color:#d4af3755}
+  .kv{display:flex;gap:16px;padding:7px 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .kv div{font:10px/1.5 ui-monospace,Menlo,monospace;color:var(--dim)}
+  .kv b{display:block;color:var(--ink);font-size:12px}
+  .chart-wrap{position:relative;flex:1;min-height:0}
+  #chart{position:absolute;inset:0;width:100%;height:100%}
+  .tip{position:fixed;pointer-events:none;background:#000d;border:1px solid var(--line);padding:6px 9px;font:11px/1.6 ui-monospace,Menlo,monospace;border-radius:2px;opacity:0;z-index:40;white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>策略复盘<em id="params"></em></h1>
+  <div class="stats" id="stats"></div>
+</header>
+
+<div class="diag">
+  <div class="diag-left">
+    <h2>最大浮盈（横）vs 实际收益（纵） · 对角线以下＝把利润还回去了</h2>
+    <canvas id="scatter"></canvas>
+  </div>
+  <div class="diag-right">
+    <h2>出场原因</h2>
+    <div id="reasons"></div>
+  </div>
+</div>
+
+<main>
+  <aside>
+    <div class="filters">
+      <button class="chip on" data-k="reason" data-v="ALL">全部</button>
+      <button class="chip" data-k="reason" data-v="回撤">回撤</button>
+      <button class="chip" data-k="reason" data-v="连跌">连跌</button>
+      <button class="chip" data-k="reason" data-v="到期">到期</button>
+      <button class="chip" data-k="res" data-v="ALL">不限</button>
+      <button class="chip" data-k="res" data-v="WIN">盈利</button>
+      <button class="chip" data-k="res" data-v="LOSE">亏损</button>
+    </div>
+    <div class="count" id="count"></div>
+    <div class="list" id="list"></div>
+  </aside>
+  <section class="detail">
+    <div class="dhead" id="dhead"></div>
+    <div class="kv" id="kv"></div>
+    <div class="chart-wrap"><canvas id="chart"></canvas></div>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const D = /*__DATA__*/null;
+const T = D.trades;
+const O = D.opts;
+document.getElementById('params').textContent = O.label
+  || `入场 >${O.entryMin}% 且上影<${O.entryShadow}% · 回撤 ${O.trail}% 或连跌 ${O.downStop} 天 · 最长 ${O.maxHold} 日`;
+
+const state = { reason: 'ALL', res: 'ALL', sel: 0, rows: [] };
+const pct = (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+const cls = (v) => (v >= 0 ? 'pos' : 'neg');
+
+function stats(list) {
+  const n = list.length || 1;
+  const r = list.map((t) => t.ret);
+  const avg = r.reduce((s, v) => s + v, 0) / n;
+  const win = r.filter((v) => v > 0).length / n * 100;
+  const wins = r.filter((v) => v > 0), losses = r.filter((v) => v <= 0);
+  const pay = losses.length ? (wins.reduce((s, v) => s + v, 0) / wins.length) / -(losses.reduce((s, v) => s + v, 0) / losses.length) : 0;
+  const mfe = list.reduce((s, t) => s + t.mfe, 0) / n;
+  const gave = list.reduce((s, t) => s + (t.mfe - t.ret), 0) / n;
+  const days = list.reduce((s, t) => s + t.days, 0) / n;
+  return { n: list.length, avg, win, pay, mfe, gave, days };
+}
+
+function renderStats() {
+  const s = stats(state.rows);
+  document.getElementById('stats').innerHTML = [
+    ['交易', s.n], ['胜率', s.win.toFixed(0) + '%'], ['平均', pct(s.avg), cls(s.avg)],
+    ['赔率', s.pay.toFixed(2)], ['均浮盈', pct(s.mfe)], ['回吐', '-' + s.gave.toFixed(1) + 'pp'], ['均持', s.days.toFixed(1) + '天'],
+  ].map(([k, v, c]) => `<div class="stat"><span>${k}</span><b class="${c || ''}">${v}</b></div>`).join('');
+}
+
+function apply() {
+  state.rows = T.filter((t) => (state.reason === 'ALL' || t.reason === state.reason)
+    && (state.res === 'ALL' || (state.res === 'WIN' ? t.ret > 0 : t.ret <= 0)));
+  state.sel = 0;
+  renderStats(); renderList(); renderScatter(); renderReasons(); renderDetail();
+}
+
+function renderReasons() {
+  const total = T.length;
+  const map = {};
+  for (const t of T) map[t.reason] = (map[t.reason] ?? 0) + 1;
+  const color = { 回撤: '#e5484d', 连跌: '#d4af37', 到期: '#7dd3fc' };
+  document.getElementById('reasons').innerHTML = Object.entries(map).map(([k, v]) => `
+    <div class="reason"><span>${k}</span><b>${v} 笔 · ${(v / total * 100).toFixed(0)}%</b></div>
+    <div class="bar"><i style="width:${v / total * 100}%;background:${color[k] || '#888'}"></i></div>`).join('');
+}
+
+function renderList() {
+  const box = document.getElementById('list');
+  document.getElementById('count').textContent = `${state.rows.length} 笔`;
+  box.innerHTML = state.rows.map((t, i) => `<div class="row ${i === state.sel ? 'sel' : ''}" data-i="${i}">
+    <span class="c">${t.entry.slice(5)}</span>
+    <span class="n">${t.name}<small>${t.code}</small></span>
+    <span class="r ${cls(t.ret)}">${pct(t.ret)}</span>
+    <span class="t">${t.days}天</span>
+  </div>`).join('');
+  box.querySelectorAll('.row').forEach((el) => { el.onclick = () => { state.sel = +el.dataset.i; renderList(); renderDetail(); }; });
+}
+
+/* 散点 */
+const scatter = document.getElementById('scatter');
+const tip = document.getElementById('tip');
+let pts = [];
+function renderScatter() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = scatter.clientWidth, h = scatter.clientHeight;
+  scatter.width = w * dpr; scatter.height = h * dpr;
+  const g = scatter.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+
+  const L = 44, R = 14, TOP = 10, B = 22;
+  const xmax = 60, ymin = -30, ymax = 60;
+  const X = (v) => L + Math.min(v, xmax) / xmax * (w - L - R);
+  const Y = (v) => TOP + (ymax - Math.max(ymin, Math.min(ymax, v))) / (ymax - ymin) * (h - TOP - B);
+
+  g.strokeStyle = '#1a1f29';
+  for (const v of [-30, -10, 10, 30, 50]) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); }
+  g.fillStyle = '#4a5060'; g.font = '10px ui-monospace,Menlo,monospace';
+  for (const v of [-30, 0, 30, 60]) g.fillText(v + '%', 6, Y(v) + 3);
+  // 对角线 y=x
+  g.strokeStyle = 'rgba(212,175,55,.45)'; g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(xmax), Y(xmax)); g.stroke(); g.setLineDash([]);
+
+  const color = { 回撤: 'rgba(229,72,77,.75)', 连跌: 'rgba(212,175,55,.8)', 到期: 'rgba(125,211,252,.8)' };
+  pts = [];
+  for (const t of T) {
+    const inView = state.rows.includes(t);
+    g.beginPath();
+    g.fillStyle = inView ? (color[t.reason] || '#888') : 'rgba(120,128,140,.18)';
+    g.arc(X(t.mfe), Y(t.ret), inView ? 2.6 : 1.4, 0, Math.PI * 2); g.fill();
+    if (inView) pts.push({ x: X(t.mfe), y: Y(t.ret), t });
+  }
+  const sel = state.rows[state.sel];
+  if (sel) { g.beginPath(); g.strokeStyle = '#e9e4d8'; g.lineWidth = 1.4; g.arc(X(sel.mfe), Y(sel.ret), 6, 0, Math.PI * 2); g.stroke(); }
+}
+
+scatter.addEventListener('mousemove', (e) => {
+  const r = scatter.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 10;
+  for (const p of pts) { const d = Math.hypot(p.x - mx, p.y - my); if (d < bd) { bd = d; best = p; } }
+  if (!best) { tip.style.opacity = 0; return; }
+  tip.style.opacity = 1; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 8) + 'px';
+  tip.innerHTML = `${best.t.name} ${best.t.code}<br>最大浮盈 ${pct(best.t.mfe)}<br>实际 ${pct(best.t.ret)}<br>出场 ${best.t.reason}`;
+});
+scatter.addEventListener('mouseleave', () => { tip.style.opacity = 0; });
+scatter.addEventListener('click', (e) => {
+  const r = scatter.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 10;
+  for (const p of pts) { const d = Math.hypot(p.x - mx, p.y - my); if (d < bd) { bd = d; best = p; } }
+  if (best) { const i = state.rows.indexOf(best.t); if (i >= 0) { state.sel = i; renderList(); renderDetail(); } }
+});
+
+/* 详情 */
+const chart = document.getElementById('chart');
+function renderDetail() {
+  const t = state.rows[state.sel];
+  const head = document.getElementById('dhead');
+  const kv = document.getElementById('kv');
+  if (!t) { head.innerHTML = '<span class="nm">—</span>'; kv.innerHTML = ''; return; }
+  head.innerHTML = `<span class="nm">${t.name}</span><span class="cd">${t.code}</span>
+    <span class="tag ${t.reason === '回撤' ? 'R' : 'C'}">${t.reason}</span><span class="sp"></span>
+    <span class="cd">信号 ${t.signal}</span>`;
+  kv.innerHTML = [
+    ['买入', t.buy.toFixed(2) + ' · ' + t.entry.slice(5)], ['卖出', t.sell.toFixed(2) + ' · ' + t.exit.slice(5)],
+    ['收益', `<span class="${cls(t.ret)}">${pct(t.ret)}</span>`],
+    ['最高价', t.peak.toFixed(2) + ' · ' + t.peakDate.slice(5)],
+    ['最大浮盈', pct(t.mfe)], ['回吐', '-' + t.gaved.toFixed(1) + '%'], ['持有', t.days + ' 天'], ['信号周涨幅', pct(t.week2)],
+  ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
+  drawChart(t);
+}
+
+function drawChart(t) {
+  const wrap = chart.parentElement;
+  const dpr = window.devicePixelRatio || 1;
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  chart.width = w * dpr; chart.height = h * dpr;
+  const g = chart.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+
+  const bars = t.bars;
+  const L = 16, R = 64, TOP = 24, B = 58;
+  const volH = Math.max(38, (h - TOP - B) * 0.2);
+  const priceH = h - TOP - B - volH - 10;
+
+  const hi = Math.max(...bars.map((b) => b[2]), t.peak);
+  const lo = Math.min(...bars.map((b) => b[3]));
+  const pad = (hi - lo) * 0.08 || 0.5;
+  const Y = (v) => TOP + (hi + pad - v) / (hi - lo + pad * 2) * priceH;
+  const bw = (w - L - R) / bars.length;
+  const X = (i) => L + bw * i + bw / 2;
+  const vmax = Math.max(...bars.map((b) => b[5]));
+  const VY = (v) => h - B + (1 - v / (vmax || 1)) * volH;
+
+  g.font = '10px ui-monospace,Menlo,monospace';
+  for (let k = 0; k <= 4; k += 1) {
+    const p = lo + (hi - lo) * k / 4, yy = Y(p);
+    g.strokeStyle = '#181d26'; g.beginPath(); g.moveTo(L, yy); g.lineTo(w - R, yy); g.stroke();
+    g.fillStyle = '#4a5060'; g.fillText(p.toFixed(2), w - R + 8, yy + 3);
+  }
+
+  const si = bars.findIndex((b) => b[0] === t.signal);
+  if (si >= 0) {
+    g.strokeStyle = 'rgba(212,175,55,.4)'; g.setLineDash([3, 3]);
+    g.beginPath(); g.moveTo(X(si), TOP); g.lineTo(X(si), h - B + volH); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#d4af37'; g.fillText('信号', X(si) - 10, TOP - 8);
+  }
+
+  bars.forEach((b, i) => {
+    const [, o, hh, ll, c, v] = b;
+    const up = c >= o, color = up ? '#e5484d' : '#30a46c';
+    const cx = X(i);
+    g.strokeStyle = color; g.fillStyle = color;
+    g.beginPath(); g.moveTo(cx, Y(hh)); g.lineTo(cx, Y(ll)); g.stroke();
+    const top = Y(Math.max(o, c)), bot = Y(Math.min(o, c));
+    const bwid = Math.max(1.2, bw * 0.6);
+    g.fillRect(cx - bwid / 2, top, bwid, Math.max(1, bot - top));
+    g.fillStyle = up ? 'rgba(229,72,77,.5)' : 'rgba(48,164,108,.5)';
+    g.fillRect(cx - bwid / 2, VY(v), bwid, h - B + volH - VY(v));
+  });
+
+  // 移动止损线：从买入日之后，最高价 × (1-trail)
+  const ei = bars.findIndex((b) => b[0] === t.entry);
+  const xi = bars.findIndex((b) => b[0] === t.exit);
+  let peak = t.buy;
+  g.strokeStyle = 'rgba(212,175,55,.7)'; g.lineWidth = 1.2; g.beginPath();
+  for (let i = ei; i <= xi; i += 1) {
+    const b = bars[i];
+    if (!b) continue;
+    peak = Math.max(peak, b[2]);
+    const stop = peak * (1 - O.trail / 100);
+    if (i === ei) g.moveTo(X(i), Y(stop)); else g.lineTo(X(i), Y(stop));
+  }
+  g.stroke(); g.lineWidth = 1;
+
+  const tri = (i, price, color, label, dir) => {
+    if (i < 0 || !bars[i]) return;
+    const cx = X(i), cy = Y(price);
+    g.fillStyle = color; g.beginPath();
+    if (dir === 'up') { g.moveTo(cx, cy - 9); g.lineTo(cx - 5, cy + 2); g.lineTo(cx + 5, cy + 2); }
+    else { g.moveTo(cx, cy + 9); g.lineTo(cx - 5, cy - 2); g.lineTo(cx + 5, cy - 2); }
+    g.closePath(); g.fill();
+    g.font = '11px "PingFang SC",sans-serif'; g.fillText(label, cx - 6, dir === 'up' ? cy - 13 : cy + 22);
+  };
+  tri(ei, t.buy, '#d4af37', '买', 'up');
+  tri(xi, t.sell, '#e9e4d8', '卖', 'down');
+
+  // 最高点
+  const pi = bars.findIndex((b) => b[0] === t.peakDate);
+  if (pi >= 0) {
+    g.beginPath(); g.strokeStyle = '#e9e4d8'; g.arc(X(pi), Y(t.peak), 4, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#e9e4d8'; g.font = '10px ui-monospace,Menlo,monospace';
+    g.fillText('最高', X(pi) + 7, Y(t.peak) - 6);
+  }
+
+  g.fillStyle = '#4a5060'; g.font = '10px ui-monospace,Menlo,monospace';
+  [0, Math.floor(bars.length / 2), bars.length - 1].forEach((i) => {
+    if (bars[i]) g.fillText(bars[i][0].slice(5), X(i) - 15, h - 26);
+  });
+
+  chart.onmousemove = (e) => {
+    const r = chart.getBoundingClientRect();
+    const i = Math.max(0, Math.min(bars.length - 1, Math.floor((e.clientX - r.left - L) / bw)));
+    const b = bars[i]; if (!b) return;
+    drawChart(t);
+    const gg = chart.getContext('2d');
+    gg.strokeStyle = 'rgba(233,228,216,.22)';
+    gg.beginPath(); gg.moveTo(X(i), TOP); gg.lineTo(X(i), h - B + volH); gg.stroke();
+    tip.style.opacity = 1; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 8) + 'px';
+    tip.innerHTML = `${b[0]}<br>开 ${b[1]} 高 ${b[2]}<br>低 ${b[3]} 收 ${b[4]}<br>量 ${b[5]} 万手`;
+  };
+  chart.onmouseleave = () => { tip.style.opacity = 0; drawChart(t); };
+}
+
+document.querySelectorAll('.chip').forEach((el) => {
+  el.onclick = () => {
+    const k = el.dataset.k;
+    document.querySelectorAll(`.chip[data-k="${k}"]`).forEach((c) => c.classList.toggle('on', c === el));
+    state[k] = el.dataset.v;
+    apply();
+  };
+});
+window.addEventListener('resize', () => { renderScatter(); renderDetail(); });
+apply();
+</script>
+</body>
+</html>
