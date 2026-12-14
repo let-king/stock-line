@@ -12,11 +12,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const cwd = process.cwd();
-const outDir = join(cwd, 'out/weekly-picks');
+let outDir = join(cwd, 'out/weekly-picks');
 const opts = {
   entryMin: 5, entryShadow: 1, maxTurnover: 45, maxWeekGain: 999,
   perWeek: 2, secondMaxTurnover: 30, trail: 10, maxHold: 60, downStop: 2, maxMcap: 200, minPrice: 4, maxPrice: 80,
+  tp: null, tpPart: 0.5,
 };
+
+// 参数：--tp 15 表示 +15% 卖一半；--out 目录 可指定输出
+const argv = process.argv.slice(2);
+const argOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
+if (argOf('--tp')) opts.tp = Number(argOf('--tp'));
+if (argOf('--out')) outDir = join(cwd, argOf('--out'));
 
 const fund = new Map(JSON.parse(readFileSync(join(cwd, 'data/ashare/fundamentals/20261209.json'), 'utf8')).map((f) => [f.code, f]));
 const stocks = JSON.parse(readFileSync(join(cwd, 'data/ashare/meta/stocks.json'), 'utf8')).rows;
@@ -125,14 +132,15 @@ picks.sort((a, b) => a.entry.localeCompare(b.entry));
 const trades = [];
 for (const p of picks) {
   const { bars, d1i, buy } = p;
-  let peak = buy, peakDate = bars[d1i].date, down = 0, exitIdx = null, reason = '到期';
+  let peak = buy, peakDate = bars[d1i].date, down = 0, exitIdx = null, reason = '到期', partial = 0;
   for (let k = 1; k <= opts.maxHold; k += 1) {
     const b = bars[d1i + k];
     if (!b) break;
     if (b.high > peak) { peak = b.high; peakDate = b.date; }
     down = b.close < b.preClose ? down + 1 : 0;
-    if (b.close <= peak * (1 - opts.trail / 100)) { exitIdx = d1i + k; reason = '回撤'; break; }
-    if (down >= opts.downStop) { exitIdx = d1i + k; reason = '连跌'; break; }
+    if (opts.tp && partial === 0 && b.high >= buy * (1 + opts.tp / 100)) partial = opts.tpPart;
+    if (b.close <= peak * (1 - opts.trail / 100)) { exitIdx = d1i + k; reason = partial ? '回撤（半仓）' : '回撤'; break; }
+    if (down >= opts.downStop) { exitIdx = d1i + k; reason = partial ? '连跌（半仓）' : '连跌'; break; }
     if (k === opts.maxHold) { exitIdx = d1i + k; reason = '到期'; break; }
   }
   if (exitIdx === null) continue;
@@ -144,7 +152,9 @@ for (const p of picks) {
     week1: +p.week1.toFixed(2), week2: +p.week2.toFixed(2),
     entry: p.entry, buy: +buy.toFixed(2),
     exit: exitBar.date, sell: +exitBar.close.toFixed(2),
-    ret: +(((exitBar.close / buy) - 1) * 100).toFixed(2),
+    ret: +(partial
+      ? (partial * opts.tp + (1 - partial) * ((exitBar.close / buy) - 1) * 100)
+      : (exitBar.close / buy - 1) * 100).toFixed(2),
     peak: +peak.toFixed(2), peakDate,
     mfe: +(((peak / buy) - 1) * 100).toFixed(2),
     gaved: +(((peak - exitBar.close) / peak) * 100).toFixed(2),
@@ -166,7 +176,7 @@ writeFileSync(join(outDir, 'picks.csv'),
   + trades.map((t) => [t.signal, t.entry, t.code, t.name, t.buy, t.exit, t.sell, t.ret, t.mfe, t.gaved, t.days, t.reason, t.turnover, t.mcap].join(',')).join('\n') + '\n');
 
 const template = readFileSync(new URL('./viz/strategy.html', import.meta.url), 'utf8');
-const payload = { opts: { ...opts, label: `每周 1 只（第二只换手≤${opts.secondMaxTurnover}%）· 新高 + 换手≤${opts.maxTurnover}% · 回撤 ${opts.trail}%` }, trades };
+const payload = { opts: { ...opts, label: `每周 1 只（第二只换手≤${opts.secondMaxTurnover}%）· 新高 + 换手≤${opts.maxTurnover}% · 回撤 ${opts.trail}%` + (opts.tp ? ` · +${opts.tp}% 卖一半` : '') }, trades };
 writeFileSync(join(outDir, 'index.html'), template.replace('/*__DATA__*/null', JSON.stringify(payload)));
 
 console.log(`候选 ${candidates.length} 个 → 入选 ${trades.length} 笔（${(new Set(trades.map((t) => weekStart(t.entry))).size)} 周）`);

@@ -16,11 +16,12 @@ import { fetchStocks, loadApiKey } from './lib/ashare.mjs';
 import { mapLimit } from './lib/http.mjs';
 
 function parseArgs(argv) {
-  const opts = { limit: 300, concurrency: 10, minBars: 250 };
+  const opts = { limit: 300, concurrency: 10, minBars: 250, force: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--limit') { opts.limit = Number(argv[index + 1]); index += 1; }
     else if (arg === '--concurrency') { opts.concurrency = Number(argv[index + 1]); index += 1; }
+    else if (arg === '--force') { opts.force = true; }
     else if (arg === '--min-bars') { opts.minBars = Number(argv[index + 1]); index += 1; }
   }
   return opts;
@@ -59,7 +60,7 @@ async function main() {
 
   await mapLimit(codes, opts.concurrency, async (code) => {
     const file = join(histDir, `${code}.json`);
-    if (existsSync(file)) {
+    if (!opts.force && existsSync(file)) {
       try {
         const cached = JSON.parse(readFileSync(file, 'utf8'));
         if (cached.bars?.length >= opts.minBars) { skipped += 1; return; }
