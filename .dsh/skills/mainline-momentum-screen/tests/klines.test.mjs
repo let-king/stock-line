@@ -45,6 +45,8 @@ test('fetchBars 解析日 K，pct 用接口原值', async () => {
   assert.equal(bars.at(-1).date, '2026-12-09');
   assert.equal(bars.at(-1).pct, 1.4);
   assert.equal(bars.at(-1).close, 1523);
+  assert.equal(bars.at(-1).volume, 31394);
+  assert.equal(bars.at(-1).vol, 31394 * 100);
 });
 
 test('getBarWithFallback 精确命中优先，缺失时向前回退，超过窗口返回 null', () => {
@@ -127,4 +129,37 @@ test('除权日基准价变化 → 强制刷新缓存', async () => {
 
   assert.equal(fetchImpl.calls.count, 1, '基准价不一致时必须重新拉取');
   assert.equal(result.bars.at(-1).date, '2026-12-09');
+});
+
+test('旧缓存只有 volume（手）时读取后补齐 vol（股）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'klines-legacy-vol-'));
+  writeFileSync(join(dir, '600519.json'), JSON.stringify({
+    asOf: '2026-12-09',
+    lastBarDate: '2026-12-09',
+    dktotal: 6060,
+    bars: [{
+      date: '2026-12-09',
+      open: 1510,
+      close: 1523,
+      high: 1529.5,
+      low: 1503.1,
+      volume: 31394,
+      amount: 4767744670,
+      pct: 1.4,
+      turnover: 0.25,
+    }],
+  }));
+  const fetchImpl = async () => {
+    throw new Error('不该重拉');
+  };
+
+  const result = await loadBars('600519', {
+    asOf: '2026-12-09',
+    needThrough: '2026-12-09',
+    cacheDir: dir,
+    fetchImpl,
+  });
+
+  assert.equal(result.bars[0].volume, 31394);
+  assert.equal(result.bars[0].vol, 31394 * 100);
 });

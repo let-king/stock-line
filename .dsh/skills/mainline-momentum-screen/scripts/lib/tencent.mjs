@@ -54,6 +54,8 @@ function parseLines(text) {
     const pct = Number(fields[32]);
     const amountWan = Number(fields[37]) || 0;
     const marketCapYi = Number(fields[44]) || 0;
+    // 腾讯字段 6 是成交量（手），统一换算成股以和新浪 / 日线对齐。
+    const volume = (Number(fields[6]) || 0) * 100;
 
     rows.push({
       symbol,
@@ -65,6 +67,7 @@ function parseLines(text) {
       high: Number(fields[33]) || 0,
       low: Number(fields[34]) || 0,
       pctChg: Number.isFinite(pct) ? pct : (preClose > 0 ? (price / preClose - 1) * 100 : 0),
+      volume,
       amount: amountWan * 10000,
       // 腾讯的换手率单位就是百分数。
       turnover: Number(fields[38]) || 0,

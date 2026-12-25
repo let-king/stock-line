@@ -37,7 +37,25 @@ export const DEFAULTS = {
     A2: { week1Min: 10, week1Max: 20, factor: 3 },
     B: { week1Min: 20, factor: 3 },
   },
-  risk: { maxDownDays: 2, maxLimitDown: 0, limitPct: 9.8 },
+  risk: {
+    maxDownDays: 2,
+    maxLimitDown: 0,
+    limitPct: 9.8,
+    /**
+     * 量价派发风险：本周任一日出现巨量弱收盘或炸板回落，直接剔除。
+     * 盘中量比 = 当日累计成交量 ÷ 前 5 个交易日平均成交量；缺量数据时保守不触发。
+     */
+    distribution: {
+      enabled: true,
+      volumeSpikeRatio: 5,
+      turnoverSpikePct: 25,
+      maxUpperShadowPct: 5,
+      minClosePosition: 0.45,
+      lookbackDays: 5,
+      brokeLimitUpRetracePct: 5,
+      brokeLimitUpVolumeRatio: 3,
+    },
+  },
   /** 每个通道最多显示多少只；0 表示不截断。 */
   top: 0,
   intervalSec: 300,

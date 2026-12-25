@@ -23,6 +23,7 @@ import { getBarWithFallback, loadBars } from './lib/klines.mjs';
 import { fetchBoards, pickMainBoards } from './lib/boards.mjs';
 import { fetchIndices, fetchQuotes } from './lib/tencent.mjs';
 import { evaluateMetrics, evaluateStock, rankRows } from './lib/rules.mjs';
+import { evaluateWeekRisk } from './lib/risk.mjs';
 import { computeMetrics } from './lib/metrics.mjs';
 import { loadUniverse, mergeQuotes, saveUniverse } from './lib/universe.mjs';
 import { renderCsv, renderHtml } from './lib/report.mjs';
@@ -172,7 +173,7 @@ async function loadQuotes({ fetchImpl, dataDir }) {
 }
 
 /** 老链路：东财逐只日 K。 */
-async function rowsFromEastmoney({ stocks, window, asOf, needThrough, dataDir, fetchImpl, config }) {
+async function rowsFromEastmoney({ stocks, window, asOf, needThrough, dataDir, fetchImpl, config, tradingDates }) {
   const cacheDir = join(dataDir, 'klines');
   let failures = 0;
 
@@ -195,7 +196,30 @@ async function rowsFromEastmoney({ stocks, window, asOf, needThrough, dataDir, f
       const weekBars = bars.filter((bar) => bar.date < asOf && window.weekToDate.includes(bar.date));
 
       const row = evaluateStock(quote, { weekBars, baseline, prevBaseline, n: window.n, config });
-      return row ? { ...row, board: '' } : null;
+      if (!row) return null;
+
+      const risk = evaluateWeekRisk({
+        tradingDates,
+        weekDates: window.weekToDate,
+        asOf,
+        getBar: (date) => bars.find((bar) => bar.date === date) ?? null,
+        liveQuote: quote,
+        config,
+      });
+      if (risk.excluded) {
+        const day = risk.excludedDays.at(-1);
+        return {
+          rejected: {
+            code: row.code,
+            name: row.name,
+            channel: row.channel,
+            date: day?.date ?? asOf,
+            reasons: risk.reasons,
+            text: day ? `${day.date} ${day.text}` : '',
+          },
+        };
+      }
+      return { row: { ...row, board: '' } };
     } catch {
       failures += 1;
       return null;
@@ -206,7 +230,9 @@ async function rowsFromEastmoney({ stocks, window, asOf, needThrough, dataDir, f
     throw new Error(`日 K 失败 ${failures}/${stocks.length}，疑似被限频，本轮放弃（保留上一版榜单）`);
   }
 
-  const rows = evaluated.filter(Boolean);
+  const valid = evaluated.filter(Boolean);
+  const rows = valid.filter((item) => item.row).map((item) => item.row);
+  const riskRejected = valid.filter((item) => item.rejected).map((item) => item.rejected);
 
   // 板块逐只补，失败不影响出榜。
   let boardFails = 0;
@@ -217,11 +243,11 @@ async function rowsFromEastmoney({ stocks, window, asOf, needThrough, dataDir, f
   });
   const boardFailed = rows.length > 0 && boardFails > rows.length / 2;
 
-  return { rows, failures, boardFailed, metaByCode: null };
+  return { rows, failures, boardFailed, metaByCode: null, riskRejected };
 }
 
 /** 新链路：AShareHub 按日批量日线 + 官方股票列表。 */
-async function rowsFromAshare({ stocks, window, asOf, dataDir, fetchImpl, apiKey, config }) {
+async function rowsFromAshare({ stocks, window, asOf, dataDir, fetchImpl, apiKey, config, tradingDates }) {
   const todayStr = shanghaiDate();
   const start = shiftDays(todayStr, -70);
   const end = shiftDays(todayStr, 14);
@@ -256,6 +282,7 @@ async function rowsFromAshare({ stocks, window, asOf, dataDir, fetchImpl, apiKey
   const getBar = (date, code) => dailyByDate.get(date)?.get(code) ?? null;
 
   const rows = [];
+  const riskRejected = [];
   let skipped = 0;
   // 60 个交易日 ≈ 90 个自然日，新股周结构不完整，直接排除。
   const newStockCutoff = shiftDays(todayStr, -90);
@@ -282,24 +309,43 @@ async function rowsFromAshare({ stocks, window, asOf, dataDir, fetchImpl, apiKey
     });
 
     const fund = fundamentals.get(quote.code);
-    const row = evaluateMetrics(
-      {
-        ...quote,
-        turnover: quote.turnover || fund?.turnover || 0,
-        marketCap: quote.marketCap || fund?.marketCap || 0,
-      },
-      { ...metrics, n: window.n, config },
-    );
-
+    const quoteWithFund = {
+      ...quote,
+      turnover: quote.turnover || fund?.turnover || 0,
+      marketCap: quote.marketCap || fund?.marketCap || 0,
+    };
+    const row = evaluateMetrics(quoteWithFund, { ...metrics, n: window.n, config });
     if (!row) continue;
+
+    const risk = evaluateWeekRisk({
+      tradingDates,
+      weekDates: window.weekToDate,
+      asOf,
+      getBar: (date) => getBar(date, quote.code),
+      liveQuote: quoteWithFund,
+      config,
+    });
+    if (risk.excluded) {
+      const day = risk.excludedDays.at(-1);
+      riskRejected.push({
+        code: row.code,
+        name: row.name,
+        channel: row.channel,
+        date: day?.date ?? asOf,
+        reasons: risk.reasons,
+        text: day ? `${day.date} ${day.text}` : '',
+      });
+      continue;
+    }
+
     rows.push({ ...row, board: meta.industry ? String(meta.industry) : '' });
   }
 
-  return { rows, failures: skipped, boardFailed: false, metaByCode, calendar };
+  return { rows, failures: skipped, boardFailed: false, metaByCode, calendar, riskRejected };
 }
 
 /** 排名、出榜、写盘。 */
-function publish({ rows, window, stocks, failures, boardFailed, quotes, indices, source, options, outDir, extraMeta = {} }) {
+function publish({ rows, window, stocks, failures, boardFailed, quotes, indices, source, options, outDir, extraMeta = {}, riskRejected = [] }) {
   const asOf = window.asOf;
   const config = extraMeta.config;
 
@@ -330,6 +376,8 @@ function publish({ rows, window, stocks, failures, boardFailed, quotes, indices,
     weekLabel: `${shortDate(window.weekToDate[0])}–${shortDate(window.weekToDate.at(-1))}`,
     hitCount: shown.length,
     passed: ranked.length,
+    riskRejectedCount: riskRejected.length,
+    riskRejected: riskRejected.slice(0, 8),
     klineFailed: failures,
     snapshotFailedPages: quotes?.failedPages ?? 0,
     droppedCount: Math.max(0, stocks.length - rows.length - failures),
@@ -348,7 +396,7 @@ function publish({ rows, window, stocks, failures, boardFailed, quotes, indices,
   return {
     ...meta,
     csv: join(targetDir, 'screen.csv'),
-    candidates: ranked.length,
+    candidates: ranked.length + riskRejected.length,
     prevCodes,
     removed: prevCodes ? prevCodes.filter((code) => !shown.some((row) => row.code === code)) : [],
     file: join(targetDir, 'index.html'),
@@ -409,21 +457,21 @@ export async function runOnce(options = {}) {
 
   let result;
   if (useAshare) {
-    const { rows, failures, boardFailed } = await rowsFromAshare({
-      stocks, window, asOf, dataDir, fetchImpl, apiKey, config,
+    const { rows, failures, boardFailed, riskRejected } = await rowsFromAshare({
+      stocks, window, asOf, dataDir, fetchImpl, apiKey, config, tradingDates,
     });
     result = publish({
       rows, window, stocks, failures, boardFailed, quotes: { failedPages }, indices,
-      source: `${source}+ashare`, options, outDir, extraMeta: { config },
+      source: `${source}+ashare`, options, outDir, extraMeta: { config }, riskRejected,
     });
   } else {
     const needThrough = window.mode === 'live' ? previousTradingDate(tradingDates, asOf) : asOf;
-    const { rows, failures, boardFailed } = await rowsFromEastmoney({
-      stocks, window, asOf, needThrough, dataDir, fetchImpl, config,
+    const { rows, failures, boardFailed, riskRejected } = await rowsFromEastmoney({
+      stocks, window, asOf, needThrough, dataDir, fetchImpl, config, tradingDates,
     });
     result = publish({
       rows, window, stocks, failures, boardFailed, quotes: { failedPages }, indices,
-      source, options, outDir, extraMeta: { config },
+      source, options, outDir, extraMeta: { config }, riskRejected,
     });
   }
 
@@ -467,9 +515,10 @@ async function main() {
     try {
       const result = await runOnce(runOptions);
       const removedText = result.removed.length ? `，移出 ${result.removed.length}` : '';
+      const riskText = result.riskRejectedCount ? `，量价剔除 ${result.riskRejectedCount}` : '';
       console.error(
         `[${result.generatedAt}] ${result.asOf} ${result.mode} n=${result.n} `
-        + `候选 ${result.candidates} → 命中 ${result.hitCount}${removedText}，`
+        + `候选 ${result.candidates} → 命中 ${result.hitCount}${riskText}${removedText}，`
         + `用时 ${result.elapsedMs}ms → ${result.file}`,
       );
       return true;

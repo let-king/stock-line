@@ -22,6 +22,7 @@ test('parseQuotes 解析价格、涨幅、成交额和流通市值', () => {
   assert.equal(maotai.price, 1532.97);
   assert.equal(maotai.preClose, 1523);
   assert.equal(maotai.pctChg, 0.65);
+  assert.equal(maotai.volume, 6471 * 100);
   assert.equal(maotai.amount, 98658 * 10000);
   assert.equal(maotai.turnover, 0.05);
   assert.equal(maotai.marketCap, 19163.38 * 1e8);

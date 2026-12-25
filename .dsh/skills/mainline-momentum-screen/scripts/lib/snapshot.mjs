@@ -2,7 +2,7 @@
  * 全市场快照（新浪分页接口）。
  *
  * 为什么不用东财 clist：该接口在本机被拒连/限频；新浪稳定，字段也够用
- * （现价、昨收、开高低、成交额、换手、流通市值、名称）。
+ * （现价、昨收、开高低、成交量、成交额、换手、流通市值、名称）。
  */
 
 import { getJson, mapLimit } from './http.mjs';
@@ -28,6 +28,8 @@ function toQuotes(data) {
     high: Number(row.high),
     low: Number(row.low),
     pctChg: Number(row.changepercent),
+    // 新浪成交量单位是股，用于盘中量比。
+    volume: Number(row.volume) || 0,
     amount: Number(row.amount),
     turnover: Number(row.turnoverratio),
     // 新浪 nmc / mktcap 单位是万元，统一换成元。

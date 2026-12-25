@@ -32,7 +32,9 @@ function parseLine(line) {
     close: Number(close),
     high: Number(high),
     low: Number(low),
+    // 东财 volume 单位是手；vol 统一换算成股，和 AShareHub / 腾讯历史对齐。
     volume: Number(volume),
+    vol: (Number(volume) || 0) * 100,
     amount: Number(amount),
     pct: Number(pct),
     turnover: Number(turnover),
@@ -69,6 +71,13 @@ export async function loadBars(code, { asOf, needThrough, cacheDir, fetchImpl, l
   }
 
   if (cached?.bars?.length) {
+    // 旧缓存只有 volume（手），读取时补齐 vol（股），保证量比在新旧缓存上口径一致。
+    cached = {
+      ...cached,
+      bars: cached.bars.map((bar) => (
+        bar.vol == null && bar.volume != null ? { ...bar, vol: (Number(bar.volume) || 0) * 100 } : bar
+      )),
+    };
     // 自愈：盘中拉到的当日 K 还没收盘，缓存里不该留，否则第二天会被当成收盘价。
     const trimmed = cached.bars.filter((bar) => bar.date <= needThrough);
     if (trimmed.length !== cached.bars.length) {

@@ -16,6 +16,7 @@ test('parsePage 把字符串字段转成数字，市值按万元换算成元', (
   assert.equal(maotai.name, '贵州茅台');
   assert.equal(maotai.price, 1523);
   assert.equal(maotai.preClose, 1502);
+  assert.equal(maotai.volume, 31394);
   assert.equal(maotai.amount, 4767744670);
   assert.equal(maotai.marketCap, 191300000 * 10000);
 });

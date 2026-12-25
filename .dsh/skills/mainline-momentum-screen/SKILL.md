@@ -32,7 +32,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 - `data/ashare/`：AShareHub 的日线/元数据缓存，外加当天额度计数 `quota.json`
 - `data/universe.json`：全市场代码表，供新浪失败时的腾讯兜底使用
 
-跑完在 stderr 打一行：`候选 X → 命中 Y，用时 Zms`。
+跑完在 stderr 打一行：`候选 X → 命中 Y，量价剔除 Z，用时 Zms`（没有剔除时省略量价段）。
 
 ## 数据源
 
@@ -48,8 +48,11 @@ node .dsh/skills/mainline-momentum-screen/scripts/screen.mjs --top 20 --exclude-
 # 先灌一年历史（腾讯前复权日 K，约 3 分钟，不占 AShareHub 额度）
 node .dsh/skills/mainline-momentum-screen/scripts/fetch-history.mjs --limit 300
 
-# 再跑回归（有本地历史库时优先用它）
+# 再跑回归（有本地历史库时优先用它；默认带量价派发过滤）
 node .dsh/skills/mainline-momentum-screen/scripts/backtest.mjs --months 12
+
+# 需要对比未过滤基线时加 --no-risk
+node .dsh/skills/mainline-momentum-screen/scripts/backtest.mjs --months 12 --no-risk
 ```
 
 口径：每周最后一个交易日收盘出信号 → 次一交易日**开盘**买入 → 持有 5 个交易日**收盘**卖出（`--hold` 可改）。次日开盘即涨停的记「买不进」，单独统计，不混进主收益。同时给出同期全市场等权基准。
@@ -72,7 +75,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/make-viz.mjs
 | 通道 A | 上周涨幅 ∈ (0%, 10%] 且 本周涨幅 ≥ 3% × N |
 | 通道 A2 | 上周涨幅 ∈ (10%, 20%] 且 本周涨幅 ≥ 3% × N |
 | 通道 B | 上周涨幅 > 20% 且 本周涨幅 ≥ 3% × N |
-| 风险 | 本周阴线 ≤ 2 **且** 跌停 = 0 |
+| 风险 | 本周阴线 ≤ 2 **且** 跌停 = 0；本周任一日出现巨量滞涨或炸板回落直接剔除 |
 | 排序 | 分 tab 展示；每个 tab 内按本周涨幅降序、再按成交额 |
 
 - `N` = 本周已开始的交易日数。周三盘中 N=3，阈值 9%。
@@ -80,6 +83,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/make-viz.mjs
 - 09:25 集合竞价撮合之后就算盘中，`今日%` 是拍卖价/现价。
 - 涨幅一律前复权；跌停判定用不复权涨跌幅，除权日也不会错。
 - 本周涨幅 = 现价 ÷ 上周最后一个交易日收盘 − 1，所以盘中会随价格变。
+- **量价派发过滤**：本周任一日出现「巨量滞涨」——(量比 ≥ 5 或 换手 ≥ 25%) 且弱收盘（收盘 < 开盘 / 上影 ≥ 5% / 收盘位于振幅下 45%）——或「炸板回落」——触及涨停后回落 ≥ 5% 且量比 ≥ 3——直接剔除。量比 = 当日累计成交量 ÷ 前 5 个交易日平均成交量；盘中用当前累计量，缺量数据时保守不触发。阈值在 `scripts/lib/config.mjs` 的 `risk.distribution`。
 
 ## 榜单怎么读
 
@@ -89,6 +93,7 @@ node .dsh/skills/mainline-momentum-screen/scripts/make-viz.mjs
 - **为什么分 tab**：只做一张表时，A 通道的票会按优先级把所有名额吃光，A2/B 永远看不到——三个阶段的票必须分开摆。
 - **阴线 / 跌停**：本周的纪律计数，含今天那根没走完的 K。
 - **标记**：`涨停` / `一字` 表示现在买不进，默认只标红不剔除（要剔除加 `--exclude-limit-up`）。
+- **量价剔除**：页面顶部会列出本轮因巨量滞涨/炸板回落被剔除的票和原因；这些票不进入榜单，也不会进入控制中心买入提示。
 - **板块**：只展示不参与筛选（这是和用户确认过的口径）。
 - **新进**：相对上一轮新入选的票，盘中翻转时会标出来。
 
@@ -101,7 +106,24 @@ node .dsh/skills/mainline-momentum-screen/scripts/make-viz.mjs
 | 腾讯兜底也没拉到票 | 说明 `data/universe.json` 还没生成过：先让新浪成功跑通一次 |
 | `日 K 失败 N/M，疑似被限频` | 东财限频；日 K 有缓存，通常只影响新票。等几分钟或调小 `concurrency` 重跑 |
 | 板块列全是 `—` | 板块接口挂了，不影响筛选；页面底部会标注 |
-| 榜单突然空 | 先看 `N`：周一盘前 N=5 会回落到上周五；再看是不是 `--exclude-limit-up` 把所有票都剔了 |
+| 榜单突然空 | 先看 `N`：周一盘前 N=5 会回落到上周五；再看是不是 `--exclude-limit-up` 或量价派发过滤把所有票都剔了 |
+
+## 记录控制中心（本机可视化）
+
+策略信号、交易计划、执行记录、仓位与风控、复盘，统一在本机控制中心操作：
+
+```bash
+node control-center/server.mjs --open
+# 默认 http://127.0.0.1:4317
+```
+
+- 首期不接自动下单，只做「推荐买入 / 立马卖出」重要提示与手工成交回填。
+- 同时接入 v1 每周精选与主线动量筛选；v1 的共享参数在 `scripts/lib/weekly-picks-live.mjs`。
+- 数据库在 `data/control-center/control-center.sqlite`，备份在 `data/control-center/backups/`。
+- 冲正不会删除原始成交；支持部分成交、T+1 校验、仓位建议和软风险确认。
+- 完整说明见 `control-center/README.md`。
+- 推荐验证按天归档：每个策略每天最后一次成功运行作为当天最终推荐，下一交易日分析前一天最终推荐（按天推荐验证页）。
+- v1 每周精选不再限定周一确认：每个交易日都可以用运行当天的实时行情确认，命中即产生当天推荐。
 
 ## 和单票分析的关系
 

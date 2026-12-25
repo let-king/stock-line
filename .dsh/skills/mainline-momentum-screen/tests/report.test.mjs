@@ -90,3 +90,32 @@ test('数据源标注能区分 AShareHub 链路', () => {
   assert.match(html, /AShareHub 日线/);
   assert.ok(!html.includes('东方财富前复权日 K'));
 });
+
+test('量价风险剔除会在页头和页内提示，并转义名称', () => {
+  const html = renderHtml({
+    rows,
+    meta: {
+      ...meta,
+      riskRejectedCount: 1,
+      riskRejected: [{
+        code: '600719',
+        name: '<大连热电>',
+        text: '巨量滞涨（量比16.5，换手30.7%，上影6.1%）',
+      }],
+    },
+    prevCodes: [],
+  });
+
+  assert.match(html, /量价剔除 <b>1<\/b>/);
+  assert.match(html, /量价风险剔除 1 只/);
+  assert.match(html, /巨量滞涨/);
+  assert.match(html, /&lt;大连热电&gt;/);
+  assert.ok(!html.includes('<大连热电>'));
+});
+
+test('规则口径包含量价派发过滤说明', () => {
+  const html = renderHtml({ rows, meta, prevCodes: [] });
+
+  assert.match(html, /量比 = 当日累计成交量 ÷ 前 5 日均量/);
+  assert.match(html, /炸板回落/);
+});

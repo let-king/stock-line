@@ -15,6 +15,7 @@ import { weekStart } from './lib/calendar.mjs';
 import { fetchDaily, fetchStocks, fetchTradeCalendar, loadApiKey, quotaUsed } from './lib/ashare.mjs';
 import { computeMetrics } from './lib/metrics.mjs';
 import { evaluateMetrics } from './lib/rules.mjs';
+import { evaluateWeekRisk } from './lib/risk.mjs';
 import { forwardStats, summarize } from './lib/backtest.mjs';
 
 function shiftDays(dateStr, days) {
@@ -36,14 +37,15 @@ function dailySize(store, date) {
 const CHANNEL_LABEL = { A: '首轮 A', A2: '加速 A2', B: '二波 B' };
 
 function parseArgs(argv) {
-  const opts = { months: 2, since: '', hold: 5, out: '' };
+  const opts = { months: 2, since: '', hold: 5, out: '', noRisk: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--months') { opts.months = Number(argv[index + 1]); index += 1; }
     else if (arg === '--since') { opts.since = argv[index + 1]; index += 1; }
     else if (arg === '--hold') { opts.hold = Number(argv[index + 1]); index += 1; }
     else if (arg === '--out') { opts.out = argv[index + 1]; index += 1; }
-    else if (arg === '--help') { console.log('用法: node scripts/backtest.mjs [--months 2] [--since 20261001] [--hold 5] [--out 目录]'); process.exit(0); }
+    else if (arg === '--no-risk') { opts.noRisk = true; }
+    else if (arg === '--help') { console.log('用法: node scripts/backtest.mjs [--months 2] [--since 20261001] [--hold 5] [--out 目录] [--no-risk]'); process.exit(0); }
   }
   return opts;
 }
@@ -98,16 +100,17 @@ async function main() {
   }
 
   const historyDates = [...historyStore.keys()].sort();
-  // 只有历史库覆盖了足够多的票才算数，否则样本会小得离谱还看不出来。
-  const coverage = dailySize(historyStore, historyDates.at(-1));
-  const useHistory = historyDates.length >= 40 && coverage >= 2000;
+  // 控制中心可能只给少数推荐票补了最新几天日线；这些日期不是全市场交易日，
+  // 不能拿来判断历史库覆盖度，也不能混进回测日历。
+  const completeHistoryDates = historyDates.filter((date) => dailySize(historyStore, date) >= 2000);
+  const useHistory = completeHistoryDates.length >= 40;
 
   let tradingDates;
   let dailyByDate;
   if (useHistory) {
-    tradingDates = historyDates.filter((date) => date >= fetchStart && date <= fetchEnd);
+    tradingDates = completeHistoryDates.filter((date) => date >= fetchStart && date <= fetchEnd);
     dailyByDate = historyStore;
-    console.error(`使用本地历史库：${historyDates.length} 个交易日（${historyDates[0]} → ${historyDates.at(-1)}）`);
+    console.error(`使用本地历史库：${tradingDates.length} 个交易日（${tradingDates[0]} → ${tradingDates.at(-1)}）`);
   } else {
     console.error(`读取交易日历 ${fetchStart} → ${fetchEnd}`);
     const calendar = await fetchTradeCalendar(compact(fetchStart), compact(fetchEnd), { dataDir, apiKey });
@@ -144,6 +147,7 @@ async function main() {
 
   const getBar = (date, code) => dailyByDate.get(date)?.get(code) ?? null;
   const records = [];
+  const riskRejected = [];
   const benchmarks = [];
 
   for (const asOf of signalDates) {
@@ -194,6 +198,26 @@ async function main() {
       const row = evaluateMetrics(quote, { ...metrics, n: weekToDate.length, config });
       if (!row || !stats) continue;
 
+      if (!opts.noRisk) {
+        const risk = evaluateWeekRisk({
+          tradingDates,
+          weekDates: weekToDate,
+          asOf,
+          getBar: (date) => getBar(date, code),
+          config,
+        });
+        if (risk.excluded) {
+          riskRejected.push({
+            signalDate: asOf,
+            channel: row.channel,
+            code,
+            name: row.name,
+            ...stats,
+          });
+          continue;
+        }
+      }
+
       records.push({
         signalDate: asOf,
         channel: row.channel,
@@ -212,13 +236,18 @@ async function main() {
   }
 
   const lines = [];
-  lines.push(`回归区间 ${since} → ${end}，持有 ${opts.hold} 个交易日，信号日 ${signalDates.length} 个`);
+  const actualEnd = tradingDates.at(-1) ?? end;
+  lines.push(`回归区间 ${since} → ${actualEnd}，持有 ${opts.hold} 个交易日，信号日 ${signalDates.length} 个`);
   lines.push('');
   for (const channel of ['A', 'A2', 'B']) {
     lines.push(formatRow(CHANNEL_LABEL[channel], summarize(records.filter((r) => r.channel === channel))));
   }
   lines.push(formatRow('A+A2', summarize(records.filter((r) => r.channel === 'A' || r.channel === 'A2'))));
   lines.push(formatRow('全部', summarize(records)));
+  if (!opts.noRisk) {
+    const riskStats = summarize(riskRejected);
+    lines.push(formatRow('量价剔除', riskStats));
+  }
   const benchAvg = benchmarks.length ? benchmarks.reduce((s, v) => s + v, 0) / benchmarks.length : 0;
   lines.push('');
   lines.push(`同期全市场等权基准：${benchAvg >= 0 ? '+' : ''}${benchAvg.toFixed(2)}%`);

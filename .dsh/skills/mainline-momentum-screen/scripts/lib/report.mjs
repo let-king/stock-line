@@ -97,6 +97,18 @@ export function renderHtml({ rows, meta, prevCodes }) {
   const warning = missingKlines || missingPages
     ? `<div class="warn">数据不完整：日 K 缺失 ${missingKlines} 只、快照漏 ${missingPages} 页，本轮榜单可能漏票，别当成收盘定稿。</div>`
     : '';
+  const riskItems = Array.isArray(meta.riskRejected) ? meta.riskRejected : [];
+  const riskCount = Number(meta.riskRejectedCount) || riskItems.length;
+  const riskDetail = riskItems.length
+    ? `：${riskItems.slice(0, 4).map((item) => {
+      const name = escapeHtml(item.name || item.code || '');
+      const detail = escapeHtml(item.text || '');
+      return `<strong>${name}</strong>${detail ? ` ${detail}` : ''}`;
+    }).join('；')}${riskCount > 4 ? ' 等' : ''}`
+    : '';
+  const riskNote = riskCount > 0
+    ? `<div class="risk-note">量价风险剔除 ${riskCount} 只${riskDetail}</div>`
+    : '';
 
   const tabs = CHANNELS.map((channel, index) => {
     const count = byChannel.get(channel.key).length;
@@ -135,6 +147,9 @@ export function renderHtml({ rows, meta, prevCodes }) {
   .chip.idx b{color:inherit}
   .warn{margin-bottom:12px;border:1px solid rgba(245,71,91,.45);background:rgba(245,71,91,.08);
         color:#fca5b3;border-radius:10px;padding:9px 12px;font-size:13px}
+  .risk-note{margin-bottom:12px;border:1px solid rgba(224,178,91,.35);background:rgba(224,178,91,.08);
+        color:#e8c680;border-radius:10px;padding:9px 12px;font-size:13px}
+  .risk-note strong{color:#f6d89a;font-weight:600}
   .tabs{display:flex;gap:10px;margin:6px 0 14px;flex-wrap:wrap}
   .tab{display:flex;flex-direction:column;align-items:flex-start;gap:2px;cursor:pointer;
        background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 16px;color:var(--muted);
@@ -178,10 +193,12 @@ export function renderHtml({ rows, meta, prevCodes }) {
     <span class="chip">本周交易日 <b>${meta.n}</b></span>
     <span class="chip">基准周 <b>${escapeHtml(meta.weekLabel)}</b></span>
     <span class="chip">通过 <b>${meta.passed ?? meta.hitCount}</b> · 显示 <b>${meta.hitCount}</b></span>
+    ${riskCount ? `<span class="chip">量价剔除 <b>${riskCount}</b></span>` : ''}
     <span class="chip">生成 <b>${escapeHtml(meta.generatedAt)}</b></span>
   </div>
 </header>
 ${warning}
+${riskNote}
 <nav class="tabs">${tabs}</nav>
 ${panels}
 
@@ -189,7 +206,7 @@ ${panels}
   <summary>规则口径</summary>
   <p>
     A 首轮：上周涨幅 ∈ (0%, 10%] 且本周涨幅 ≥ 3%×N；A2 加速：上周 ∈ (10%, 20%] 且本周 ≥ 3%×N；
-    B 二波：上周 &gt; 20% 且本周 ≥ 3%×N。风险：本周阴线 ≤ 2 且跌停 = 0。本周涨幅 = 现价 ÷ 上周最后一个交易日收盘 − 1（前复权）。
+    B 二波：上周 &gt; 20% 且本周 ≥ 3%×N。风险：本周阴线 ≤ 2 且跌停 = 0。量价派发：本周任一日出现（量比 ≥ 5 或 换手 ≥ 25%）且弱收盘（收盘 &lt; 开盘 / 上影 ≥ 5% / 收盘位于振幅下 45%），或炸板回落（触及涨停后回落 ≥ 5%）且量比 ≥ 3，直接剔除。量比 = 当日累计成交量 ÷ 前 5 日均量。本周涨幅 = 现价 ÷ 上周最后一个交易日收盘 − 1（前复权）。
   </p>
 </details>
 

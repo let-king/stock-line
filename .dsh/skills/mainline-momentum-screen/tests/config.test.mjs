@@ -22,3 +22,16 @@ test('loadConfig 把 excludeNamePattern 编译成 RegExp', () => {
   assert.ok(config.universe.excludeNameRe.test('退市海润'));
   assert.ok(!config.universe.excludeNameRe.test('贵州茅台'));
 });
+
+test('量价派发默认阈值存在，且可单独覆盖', () => {
+  assert.equal(DEFAULTS.risk.distribution.enabled, true);
+  assert.equal(DEFAULTS.risk.distribution.volumeSpikeRatio, 5);
+  assert.equal(DEFAULTS.risk.distribution.turnoverSpikePct, 25);
+  assert.equal(DEFAULTS.risk.distribution.maxUpperShadowPct, 5);
+  assert.equal(DEFAULTS.risk.distribution.minClosePosition, 0.45);
+
+  const custom = loadConfig({ risk: { distribution: { volumeSpikeRatio: 3 } } });
+  assert.equal(custom.risk.distribution.volumeSpikeRatio, 3);
+  assert.equal(custom.risk.distribution.turnoverSpikePct, 25);
+  assert.equal(DEFAULTS.risk.distribution.volumeSpikeRatio, 5);
+});

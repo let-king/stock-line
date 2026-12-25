@@ -10,14 +10,11 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { WEEKLY_PICK_DEFAULTS, weekStart } from './lib/weekly-picks-live.mjs';
 
 const cwd = process.cwd();
 let outDir = join(cwd, 'out/weekly-picks');
-const opts = {
-  entryMin: 5, entryShadow: 1, maxTurnover: 45, maxWeekGain: 999,
-  perWeek: 2, secondMaxTurnover: 30, trail: 10, maxHold: 60, downStop: 2, maxMcap: 200, minPrice: 4, maxPrice: 80,
-  tp: null, tpPart: 0.5,
-};
+const opts = { ...WEEKLY_PICK_DEFAULTS };
 
 // 参数：--tp 15 表示 +15% 卖一半；--out 目录 可指定输出
 const argv = process.argv.slice(2);
@@ -41,11 +38,6 @@ function barsOf(code) {
   const file = join(cwd, 'data/history', `${code}.json`);
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).bars : null;
 }
-
-const weekStart = (d) => {
-  const x = new Date(`${d}T00:00:00Z`);
-  return new Date(x.getTime() - ((x.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
-};
 
 // 全局交易日
 const allDates = new Set();
